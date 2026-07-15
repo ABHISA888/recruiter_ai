@@ -12,7 +12,7 @@ This project was built as part of an internship assignment with a strong focus o
 
 ## 🚀 Live Demo
 
-🔗 Deployed Link: [Live](https://recruiter-ai-brown.vercel.app/)
+🔗 Deployed Link: [Live](recruiter-ai-blue.vercel.app)
 
 ---
 
