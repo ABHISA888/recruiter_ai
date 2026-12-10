@@ -1,6 +1,6 @@
 
 import React, { useRef, useEffect, useState } from 'react';
-import { useScroll, useTransform, motion } from 'framer-motion';
+import { useScroll, useTransform, motion, useReducedMotion } from 'framer-motion';
 
 export const ContainerScroll = ({
     children,
@@ -8,6 +8,7 @@ export const ContainerScroll = ({
     children: React.ReactNode;
 }) => {
     const containerRef = useRef<any>(null);
+    const shouldReduceMotion = useReducedMotion();
     const { scrollYProgress } = useScroll({
         target: containerRef,
     });
@@ -45,10 +46,10 @@ export const ContainerScroll = ({
                 <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] h-[90%] bg-blue-500/10 blur-[120px] rounded-full pointer-events-none opacity-50" />
 
                 <Card
-                    rotate={isMobile ? 0 : rotate}
-                    translate={translate}
-                    scale={scale}
-                    opacity={opacity}
+                    rotate={isMobile || shouldReduceMotion ? 0 : rotate}
+                    translate={shouldReduceMotion ? 0 : translate}
+                    scale={shouldReduceMotion ? 1 : scale}
+                    opacity={shouldReduceMotion ? 1 : opacity}
                 >
                     {children}
                 </Card>

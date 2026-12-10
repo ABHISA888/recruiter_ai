@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import Logo from './Logo';
 
 interface IntroAnimationProps {
@@ -8,9 +8,14 @@ interface IntroAnimationProps {
 }
 
 const IntroAnimation: React.FC<IntroAnimationProps> = ({ onComplete }) => {
-    const [step, setStep] = useState(0);
+    const shouldReduceMotion = useReducedMotion();
+    const [step, setStep] = useState(shouldReduceMotion ? 3 : 0);
 
     useEffect(() => {
+        if (shouldReduceMotion) {
+            onComplete();
+            return;
+        }
         // Sequence timing
         const timers = [
             setTimeout(() => setStep(1), 100),   // Show logo & rotate
@@ -20,14 +25,14 @@ const IntroAnimation: React.FC<IntroAnimationProps> = ({ onComplete }) => {
             setTimeout(() => onComplete(), 3800) // Transition to main app
         ];
         return () => timers.forEach(clearTimeout);
-    }, [onComplete]);
+    }, [onComplete, shouldReduceMotion]);
 
     return (
         <motion.div
             initial={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.8, ease: "easeInOut" }}
-            className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#f0f7ff] overflow-hidden"
+            transition={{ duration: shouldReduceMotion ? 0 : 0.8, ease: "easeInOut" }}
+            className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#f0f7ff] overflow-hidden px-4"
         >
             {/* Step 2: Pulsing Glow */}
             <AnimatePresence>
@@ -51,8 +56,8 @@ const IntroAnimation: React.FC<IntroAnimationProps> = ({ onComplete }) => {
                 )}
             </AnimatePresence>
 
-            <div className="relative z-[110] flex flex-col items-center">
-                <div className="flex items-center gap-6">
+            <div className="relative z-[110] flex flex-col items-center text-center">
+                <div className="flex items-center gap-3 sm:gap-6">
                     {/* Step 1: Logo Rotation */}
                     <AnimatePresence>
                         {step >= 1 && (
@@ -61,7 +66,8 @@ const IntroAnimation: React.FC<IntroAnimationProps> = ({ onComplete }) => {
                                 animate={{ opacity: 1, scale: 1 }}
                                 transition={{ duration: 0.5 }}
                             >
-                                <Logo size={100} theme="light" rotate={true} />
+                                <Logo size={72} className="sm:hidden" theme="light" rotate={!shouldReduceMotion} />
+                                <Logo size={100} className="hidden sm:flex" theme="light" rotate={!shouldReduceMotion} />
                             </motion.div>
                         )}
                     </AnimatePresence>
@@ -73,7 +79,7 @@ const IntroAnimation: React.FC<IntroAnimationProps> = ({ onComplete }) => {
                                 layoutId="logo-text"
                                 initial={{ opacity: 0, x: -30 }}
                                 animate={{ opacity: 1, x: 0 }}
-                                className="text-7xl font-black tracking-tighter text-[#404040] z-[120]"
+                                className="text-4xl sm:text-6xl md:text-7xl font-black tracking-tighter text-[#404040] z-[120]"
                             >
                                 RecruiterAI
                             </motion.span>

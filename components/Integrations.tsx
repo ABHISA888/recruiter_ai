@@ -8,7 +8,7 @@ const brands = [
 
 const Integrations = () => {
     return (
-        <section id="integrations" className="py-24 border-y border-white/5 overflow-hidden">
+        <section id="integrations" className="py-24 border-y border-white/5 overflow-hidden scroll-mt-24">
             <div className="max-w-7xl mx-auto px-6 mb-12 text-center">
                 <h3 className="text-sm font-bold text-gray-500 uppercase tracking-[0.3em]">Integrates with 50+ Platforms</h3>
             </div>

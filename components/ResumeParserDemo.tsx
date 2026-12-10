@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { FileText, Cpu, Code2, GraduationCap, Star, UserCheck } from 'lucide-react';
 
 const chips = [
@@ -12,31 +12,43 @@ const chips = [
 ];
 
 const ResumeParserDemo: React.FC = () => {
-    const [isScanning, setIsScanning] = useState(true);
-    const [isExploded, setIsExploded] = useState(false);
+    const shouldReduceMotion = useReducedMotion();
+    const [isScanning, setIsScanning] = useState(!shouldReduceMotion);
+    const [isExploded, setIsExploded] = useState(Boolean(shouldReduceMotion));
 
     useEffect(() => {
+        if (shouldReduceMotion) {
+            setIsScanning(false);
+            setIsExploded(true);
+            return;
+        }
+        let cancelled = false;
         const sequence = async () => {
             // Loop forever
-            while (true) {
+            while (!cancelled) {
                 setIsScanning(true);
                 setIsExploded(false);
 
                 await new Promise(r => setTimeout(r, 2000));
+                if (cancelled) return;
                 setIsScanning(false);
                 setIsExploded(true);
 
                 await new Promise(r => setTimeout(r, 4000));
+                if (cancelled) return;
                 setIsExploded(false);
 
                 await new Promise(r => setTimeout(r, 1000));
             }
         };
         sequence();
-    }, []);
+        return () => {
+            cancelled = true;
+        };
+    }, [shouldReduceMotion]);
 
     return (
-        <section className="py-32 px-6 relative overflow-hidden bg-black">
+        <section id="parser" className="py-32 px-4 sm:px-6 relative overflow-hidden bg-black scroll-mt-28">
             <div className="max-w-6xl mx-auto">
                 <div className="text-center mb-20 relative z-10">
                     <h2 className="text-4xl md:text-6xl font-black mb-6 tracking-tight">
@@ -47,7 +59,7 @@ const ResumeParserDemo: React.FC = () => {
                     </p>
                 </div>
 
-                <div className="relative h-[500px] flex items-center justify-center">
+                <div className="relative h-[500px] flex items-center justify-center scale-75 sm:scale-100">
                     {/* Background Glow */}
                     <div className="absolute inset-0 bg-blue-500/5 blur-[120px] rounded-full" />
 

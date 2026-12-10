@@ -13,6 +13,8 @@ const FAQItem: React.FC<FAQItemProps> = ({ question, answer }) => {
     return (
         <div className="border-b border-white/5 last:border-0 overflow-hidden">
             <button
+                type="button"
+                aria-expanded={isOpen}
                 onClick={() => setIsOpen(!isOpen)}
                 className="w-full py-8 flex justify-between items-center text-left group"
             >
@@ -70,7 +72,7 @@ const FAQ: React.FC = () => {
     ];
 
     return (
-        <section id="faq" className="py-32 px-6 bg-slate-900/10">
+        <section id="faq" className="py-32 px-4 sm:px-6 bg-slate-900/10 scroll-mt-24">
             <div className="max-w-4xl mx-auto">
                 <h2 className="text-4xl md:text-6xl font-black mb-16 text-center">Frequently Asked <br /> Questions</h2>
                 <div className="flex flex-col">

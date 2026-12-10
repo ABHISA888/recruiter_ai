@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 
 const messages = [
     {
@@ -29,35 +29,47 @@ const messages = [
 ];
 
 const AISimulator: React.FC = () => {
-    const [visibleMessages, setVisibleMessages] = useState<number[]>([]);
+    const shouldReduceMotion = useReducedMotion();
+    const [visibleMessages, setVisibleMessages] = useState<number[]>(shouldReduceMotion ? [0, 2, 3] : []);
     const [iteration, setIteration] = useState(0);
 
     useEffect(() => {
-        let timeoutId: NodeJS.Timeout;
+        if (shouldReduceMotion) {
+            setVisibleMessages([0, 2, 3]);
+            return;
+        }
+        let cancelled = false;
         const runSequence = async () => {
             setVisibleMessages([]);
 
             for (let i = 0; i < messages.length; i++) {
                 await new Promise(resolve => setTimeout(resolve, messages[i].delay));
+                if (cancelled) return;
                 setVisibleMessages(prev => [...prev, i]);
 
                 // If it's the typing bubble, wait a bit then replace with candidate message
                 if (messages[i].type === 'typing') {
                     await new Promise(resolve => setTimeout(resolve, 2000));
+                    if (cancelled) return;
                     setVisibleMessages(prev => prev.filter(id => id !== i));
                 }
             }
 
             // Final pause before swipe
             await new Promise(resolve => setTimeout(resolve, 2000));
-            setIteration(prev => prev + 1);
+            if (!cancelled) {
+                setIteration(prev => prev + 1);
+            }
         };
 
         runSequence();
-    }, [iteration]);
+        return () => {
+            cancelled = true;
+        };
+    }, [iteration, shouldReduceMotion]);
 
     return (
-        <section className="w-full py-20 px-6 relative overflow-hidden">
+        <section id="simulator" className="w-full py-20 px-4 sm:px-6 relative overflow-hidden scroll-mt-28">
             {/* Background decorative elements */}
             <div className="absolute top-1/2 left-0 -translate-y-1/2 w-64 h-64 bg-blue-500/10 blur-[100px] rounded-full pointer-events-none" />
             <div className="absolute top-1/2 right-0 -translate-y-1/2 w-64 h-64 bg-purple-500/10 blur-[100px] rounded-full pointer-events-none" />
@@ -106,7 +118,7 @@ const AISimulator: React.FC = () => {
                     <motion.div
                         key={iteration}
                         initial={{ x: 0, opacity: 1, scale: 1, rotate: 0 }}
-                        animate={{
+                        animate={shouldReduceMotion ? { x: 0, opacity: 1, rotate: 0 } : {
                             x: visibleMessages.length === messages.length ? [0, 500] : 0,
                             opacity: visibleMessages.length === messages.length ? [1, 0] : 1,
                             rotate: visibleMessages.length === messages.length ? [0, 15] : 0,
