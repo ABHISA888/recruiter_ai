@@ -1,5 +1,5 @@
-from functools import lru_cache
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -39,7 +39,7 @@ class Settings(BaseSettings):
         elif isinstance(value, (list, tuple)):
             origins = [str(item).strip() for item in value if str(item).strip()]
         else:
-            raise ValueError("cors_origins must be a list of origin strings")
+            raise TypeError("cors_origins must be a list of origin strings")
 
         if "*" in origins:
             raise ValueError("Wildcard '*' is not allowed in cors_origins")
