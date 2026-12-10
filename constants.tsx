@@ -49,6 +49,7 @@ export const FEATURES = [
 ];
 
 export const NAV_LINKS = [
+  { name: 'Home', href: '#top' },
   { name: 'Product', href: '#process' },
   { name: 'Impact', href: '#impact' },
   { name: 'Integrations', href: '#integrations' },

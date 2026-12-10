@@ -19,7 +19,7 @@ const ROICalculator: React.FC = () => {
     }, [hires, hoursSaved, moneySaved]);
 
     return (
-        <section className="py-32 px-6">
+        <section id="roi" className="py-32 px-4 sm:px-6 scroll-mt-28">
             <div className="max-w-4xl mx-auto">
                 <div className="text-center mb-16">
                     <h2 className="text-4xl md:text-6xl font-black mb-6 tracking-tight">
@@ -40,6 +40,7 @@ const ROICalculator: React.FC = () => {
                             </div>
                             <input
                                 type="range"
+                                aria-label="Monthly Hiring Volume"
                                 min="1"
                                 max="500"
                                 value={hires}

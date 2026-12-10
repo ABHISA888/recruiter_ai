@@ -73,7 +73,7 @@ const FlowNode: React.FC<FlowNodeProps> = ({ text, index }) => (
             whileInView={{ opacity: 1, scale: 1 }}
             viewport={{ once: true }}
             transition={{ duration: 0.4, delay: index * 0.15 }}
-            className="px-8 py-4 rounded-full bg-blue-500/10 border border-blue-500/20 text-sm font-bold text-blue-100 shadow-[0_0_30px_rgba(59,130,246,0.1)] backdrop-blur-md whitespace-nowrap group-hover:border-blue-500/50 transition-colors"
+            className="px-4 sm:px-8 py-3 sm:py-4 rounded-full bg-blue-500/10 border border-blue-500/20 text-xs sm:text-sm font-bold text-blue-100 shadow-[0_0_30px_rgba(59,130,246,0.1)] backdrop-blur-md text-center sm:whitespace-nowrap max-w-full group-hover:border-blue-500/50 transition-colors"
         >
             {text}
         </motion.div>
@@ -151,7 +151,7 @@ const FlowCard = ({ title, steps, benefit, delay }: { title: string; steps: stri
 
 const Flowcharts = () => {
     return (
-        <section id="process" className="pt-16 md:pt-24 pb-8 md:pb-12 px-6 relative bg-black overflow-hidden">
+        <section id="process" className="pt-16 md:pt-24 pb-8 md:pb-12 px-4 sm:px-6 relative bg-black overflow-hidden scroll-mt-24">
             <div className="max-w-7xl mx-auto relative">
                 <div className="text-center mb-6 md:mb-10">
                     <motion.h2

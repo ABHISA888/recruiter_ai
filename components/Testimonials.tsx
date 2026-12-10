@@ -35,7 +35,7 @@ const TestimonialCard = ({ quote, author, role, delay }: { quote: string; author
 
 const Testimonials = () => {
   return (
-    <section className="py-32 px-6">
+    <section id="testimonials" className="py-32 px-4 sm:px-6 scroll-mt-24">
       <div className="max-w-7xl mx-auto">
         <div className="flex flex-col md:flex-row justify-between items-end mb-16 gap-8">
           <div className="max-w-2xl">

@@ -3,7 +3,16 @@
 @layer base {
     html {
         scroll-behavior: smooth;
+        scroll-padding-top: 7.5rem;
         overflow-x: hidden;
+    }
+
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible,
+    [tabindex]:focus-visible {
+        outline: 2px solid #60a5fa;
+        outline-offset: 3px;
     }
 }
 
@@ -122,4 +131,20 @@
 .no-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    .animate-float-up,
+    .animate-float-down,
+    .animate-bounce-subtle,
+    .animate-code-float,
+    .animate-pulse-glow,
+    .animate-gradient-x,
+    .animate-marquee {
+        animation: none !important;
+    }
 }

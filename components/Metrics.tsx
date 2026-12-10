@@ -42,7 +42,7 @@ const Metrics: React.FC = () => {
     ];
 
     return (
-        <section id="impact" className="py-32 bg-slate-900/20">
+        <section id="impact" className="py-32 bg-slate-900/20 scroll-mt-24">
             <div className="max-w-6xl mx-auto px-6">
                 <div className="text-center mb-20">
                     <h2 className="text-4xl font-black mb-4">The Impact of Intelligence</h2>
