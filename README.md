@@ -50,12 +50,15 @@ The landing page visually communicates automation, speed, and reliability using 
 - Tailwind CSS  
 - Framer Motion  
 - Lucide Icons  
+- FastAPI + Pydantic Settings + Uvicorn (local backend foundation)
 
 ---
 
 ## 💻 Running the Current Frontend
 
 No API keys or backend services are required to run or build the frontend. Any local `.env` / `*.local` files are ignored by Git and are not injected into the browser bundle.
+
+Run these commands from the **repository root**:
 
 1. Install dependencies:
    ```bash
@@ -77,21 +80,51 @@ No API keys or backend services are required to run or build the frontend. Any l
 
 ---
 
+## 🐍 Running the Local FastAPI Backend
+
+The backend currently provides the FastAPI foundation and `GET /api/health` liveness endpoint with explicit CORS support for the Vite frontend dev origin (`http://localhost:3000` and `http://127.0.0.1:3000`). No database, model server, or API keys are required. Tested on **Python 3.14.4**.
+
+Run all backend commands below from the **`backend/`** directory:
+
+1. Create a virtual environment and install pinned dependencies:
+   ```bash
+   cd backend
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+2. Optional: copy the local example config (defaults work out of the box without `.env`):
+   ```bash
+   cp .env.example .env
+   ```
+3. Run the backend test suite (`backend/`):
+   ```bash
+   .venv/bin/pytest -v
+   ```
+4. Start the Uvicorn server (`backend/`):
+   ```bash
+   .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+5. Verify the health endpoint and OpenAPI docs (from any directory while Uvicorn is running):
+   ```bash
+   curl -i http://127.0.0.1:8000/api/health
+   curl -i http://127.0.0.1:8000/docs
+   ```
+   *(If a local shell proxy intercepts loopback requests, pass `--noproxy 127.0.0.1` to `curl`.)*
+
+---
+
 ## 🎭 Current Showcase vs. Planned Local Practice Mode
 
-### What is currently simulated (Static Showcase Mode)
-The current application is a standalone, client-side animated landing page with no live backend or external AI API calls:
-- **Intro & Navigation (`IntroAnimation.tsx`, `Navbar.tsx`)**: Timed intro sequence followed by the landing page layout.
-- **AI Chat Showcase (`AISimulator.tsx`)**: Loops through a pre-scripted candidate screening conversation and evaluation badge.
-- **Resume Parser Showcase (`ResumeParserDemo.tsx`)**: Loops through a scripted scanning and extracted-attribute chip animation.
-- **Flowcharts, ROI Calculator, Metrics, Integrations, Testimonials, FAQ**: Driven by static data and client-side UI/scroll animations.
+### What is currently available
+- **Frontend Showcase**: Standalone client-side animated landing page (`IntroAnimation.tsx`, `Hero.tsx`, `AISimulator.tsx`, `ResumeParserDemo.tsx`, `Flowcharts.tsx`, `ROICalculator.tsx`, `Metrics.tsx`, `Integrations.tsx`, `Testimonials.tsx`, `FAQ.tsx`) plus interactive synthetic sample modals.
+- **Backend Foundation (`backend/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS, and `GET /api/health` returning `{"status":"ok"}`.
 
 ### What the future local practice mode will add (Planned — Not Yet Implemented)
-Upcoming work will extend this frontend baseline with a local-first practice stack (not included in this version):
-- A local FastAPI backend service and health endpoint
+Upcoming work will extend this foundation with:
 - PostgreSQL persistence for uploaded resumes and interview session history
 - Real text-PDF resume upload, parsing, and page review UI
 - Local LLM interview question generation and multi-turn practice sessions powered by Ollama
+- Frontend connection to live local backend endpoints
 
 ---
 
@@ -113,6 +146,16 @@ Font: Inter / system sans-serif
 
 ```txt
 .
+├─ backend/
+│  ├─ app/
+│  │  ├─ __init__.py
+│  │  ├─ config.py
+│  │  └─ main.py
+│  ├─ tests/
+│  │  └─ test_health.py
+│  ├─ .env.example
+│  ├─ pytest.ini
+│  └─ requirements.txt
 ├─ components/
 │  ├─ IntroAnimation.tsx
 │  ├─ Navbar.tsx
