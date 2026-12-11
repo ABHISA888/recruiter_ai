@@ -50,7 +50,7 @@ The landing page visually communicates automation, speed, and reliability using 
 - Tailwind CSS  
 - Framer Motion  
 - Lucide Icons  
-- FastAPI + Pydantic Settings + Uvicorn (local backend foundation)
+- FastAPI + Pydantic Settings + Uvicorn + pypdf (local backend foundation & PDF parsing)
 - PostgreSQL 16 + SQLAlchemy 2.1 + Alembic + psycopg 3 (resume revisions and interview history persistence)
 
 ---
@@ -96,7 +96,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs two independent jobs on every p
 | Check Name | What It Catches | Local Command (Directory) |
 | --- | --- | --- |
 | **Frontend checks** | Broken dependency lockfiles, ESLint/React Hooks errors, TypeScript type errors, UI interaction regressions (e.g., dialog/Escape focus flow), and Vite production build failures | `npm ci && npm run lint && npx tsc --noEmit && npm test && npm run build` (`frontend/`) |
-| **Backend checks** | Broken Python pins, Alembic migration regressions on a fresh PostgreSQL database, Ruff lint/import issues, `/api/health` offline-DB contract regressions, owner isolation, turn uniqueness, and cascade deletion regressions | `.venv/bin/alembic -c ../database/alembic.ini upgrade head && .venv/bin/ruff check . ../database && .venv/bin/pytest -v` (`backend/`) |
+| **Backend checks** | Broken Python pins, Alembic migration regressions on a fresh PostgreSQL database, Ruff lint/import issues, `/api/health` offline-DB contract regressions, PDF upload/review lifecycle regressions, owner isolation, turn uniqueness, and cascade deletion regressions | `.venv/bin/alembic -c ../database/alembic.ini upgrade head && .venv/bin/ruff check . ../database && .venv/bin/pytest -v` (`backend/`) |
 
 ### Solo Merge Rule
 - Both **Frontend checks** and **Backend checks** must pass on the **latest commit** of a pull request before merging into `main`.
@@ -155,7 +155,8 @@ database/
    ├─ env.py                                 Loads backend/app/models metadata and DATABASE_URL
    ├─ script.py.mako                         Migration template
    └─ versions/
-      └─ 80ac63dd28c8_initial_resume_and_interview_schema.py
+      ├─ 80ac63dd28c8_initial_resume_and_interview_schema.py
+      └─ b94d0615112c_add_resume_draft_state_and_page_.py
 ```
 
 ### Schema Relationships & Retention
@@ -223,17 +224,108 @@ Every data-access helper in `backend/app/data_access.py` scopes reads, revision 
 
 ---
 
+## 📄 Resume PDF Upload & Review API
+
+All resume operations are scoped to an anonymous server-issued session credential stored in an `HttpOnly`, `SameSite=Lax` cookie (`recruiterai_session`).
+
+- **Session ownership:** `POST /api/resumes` (or `POST /api/sessions`) mints a high-entropy token if none is active and hashes it with SHA-256 into `practice_owners.session_token_hash`. Client-supplied `owner_id` query parameters or headers never grant access; missing/unknown cookies receive `401 Unauthorized`, and accessing another owner's resume returns `404 Not Found`.
+- **Frontend integration (issue `#8`):** Send `fetch(..., { credentials: "include" })` from the React client and align the frontend/backend loopback hostname (`localhost` or `127.0.0.1`, or proxy `/api` through Vite) so `SameSite=Lax` cookies are preserved across upload, edit, confirm, and delete requests.
+- **Upload limits & privacy:** Accepts one text-based PDF up to **5 MiB** (`413` enforced while reading) and **15 pages** (`422` above 15). Discards raw uploaded bytes immediately after parsing, preserves line breaks and blank-page positions (flagging blank pages in `warnings`), rejects encrypted/malformed/image-only PDFs with actionable errors, never logs filenames or resume text, and leaves no partial DB rows on failure.
+
+### Endpoint Reference
+
+| Method & Path | Purpose | Request Body | Success Response |
+| --- | --- | --- | --- |
+| `POST /api/sessions` | Bootstrap or verify anonymous session cookie | — | `201` / `200` `{"session_active": true}` + `Set-Cookie` |
+| `POST /api/resumes` | Upload & parse PDF into draft pages | `multipart/form-data`: `file` (PDF), optional `title` | `201` `ResumeDetailOut` (`status="draft"`, `pages[]`, `warnings[]`) |
+| `GET /api/resumes` | List caller's resumes | — | `200` `{"resumes": [ResumeSummaryOut...]}` |
+| `GET /api/resumes/{resume_id}` | Read resume, original `extracted_text`, `draft_text`, and revisions | — | `200` `ResumeDetailOut` |
+| `PATCH /api/resumes/{resume_id}/pages/{page_number}` | Edit draft text for 1-based page (`extracted_text` & prior revisions stay intact) | `{"draft_text": "..."}` | `200` `{"resume_id", "status": "draft", "page": ResumePageOut}` |
+| `POST /api/resumes/{resume_id}/confirm` | Save confirmed immutable revision (idempotent if unchanged) | Optional `{"review_notes": "..."}` | `200` `{"resume_id", "status": "confirmed", "created_new_revision", "revision"}` |
+| `GET /api/resumes/{resume_id}/revisions/{revision_number}` | Fetch a specific confirmed revision snapshot | — | `200` `ResumeRevisionOut` (`reviewed_text`, `pages[]`) |
+| `DELETE /api/resumes/{resume_id}` | Delete resume and cascade pages, revisions, and interviews | — | `204 No Content` |
+
+### Reproducible `curl` Walkthrough (Synthetic PDF)
+
+With PostgreSQL running, migrations applied (`b94d0615112c`), and Uvicorn listening on `http://127.0.0.1:8000`, run from the repository root:
+
+```bash
+# 1. Generate a synthetic 2-page PDF in /tmp
+backend/.venv/bin/python - <<'PY'
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+writer = PdfWriter()
+for lines in [
+    ["Alex Rivera - Synthetic Resume", "Built FastAPI services and PostgreSQL schemas"],
+    ["Page 2 Experience", "Maintained 2 internal automation tools"],
+]:
+    page = writer.add_blank_page(width=612, height=792)
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    font_ref = writer._add_object(font)
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({NameObject("/F1"): font_ref})
+    })
+    ops = ["BT", "/F1 12 Tf", "72 720 Td"]
+    for idx, line in enumerate(lines):
+        if idx > 0:
+            ops.append("0 -18 Td")
+        ops.append(f"({line}) Tj")
+    ops.append("ET")
+    stream = DecodedStreamObject()
+    stream.set_data("\n".join(ops).encode("latin-1"))
+    page[NameObject("/Contents")] = writer._add_object(stream)
+
+with open("/tmp/synthetic_resume.pdf", "wb") as f:
+    writer.write(f)
+PY
+
+# 2. Upload PDF and save the server-issued session cookie
+UPLOAD_JSON=$(curl -sS --noproxy 127.0.0.1 -c /tmp/recruiterai_cookies.txt \
+  -F "file=@/tmp/synthetic_resume.pdf;type=application/pdf" \
+  -F "title=Synthetic Backend Resume" \
+  http://127.0.0.1:8000/api/resumes)
+echo "$UPLOAD_JSON"
+RESUME_ID=$(backend/.venv/bin/python -c "import json,sys; print(json.loads(sys.argv[1])['id'])" "$UPLOAD_JSON")
+
+# 3. Correct page 2 while preserving original extraction
+curl -sS --noproxy 127.0.0.1 -b /tmp/recruiterai_cookies.txt -X PATCH \
+  -H "Content-Type: application/json" \
+  -d '{"draft_text":"Page 2 Experience\nMaintained 5 internal automation tools"}' \
+  "http://127.0.0.1:8000/api/resumes/${RESUME_ID}/pages/2"
+
+# 4. Confirm revision 1 and retrieve the saved revision
+curl -sS --noproxy 127.0.0.1 -b /tmp/recruiterai_cookies.txt -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"review_notes":"Updated tool count on page 2"}' \
+  "http://127.0.0.1:8000/api/resumes/${RESUME_ID}/confirm"
+
+curl -sS --noproxy 127.0.0.1 -b /tmp/recruiterai_cookies.txt \
+  "http://127.0.0.1:8000/api/resumes/${RESUME_ID}/revisions/1"
+
+# 5. Clean up synthetic resume and temp files
+curl -sS -o /dev/null -w "%{http_code}\n" --noproxy 127.0.0.1 -b /tmp/recruiterai_cookies.txt \
+  -X DELETE "http://127.0.0.1:8000/api/resumes/${RESUME_ID}"
+rm -f /tmp/synthetic_resume.pdf /tmp/recruiterai_cookies.txt
+```
+
+---
+
 ## 🎭 Current Showcase vs. Planned Local Practice Mode
 
 ### What is currently available
 - **Frontend Showcase**: Standalone client-side animated landing page (`IntroAnimation.tsx`, `Hero.tsx`, `AISimulator.tsx`, `ResumeParserDemo.tsx`, `Flowcharts.tsx`, `ROICalculator.tsx`, `Metrics.tsx`, `Integrations.tsx`, `Testimonials.tsx`, `FAQ.tsx`) plus interactive synthetic sample modals.
-- **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS, `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models, and owner-scoped data access.
+- **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS (`allow_credentials=True`), `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models, owner-scoped data access, server-issued anonymous session cookies, bounded PDF text extraction (`pypdf`), and draft/revision review endpoints.
 
 ### What the future local practice mode will add (Planned — Not Yet Implemented)
 Upcoming work will extend this foundation with:
-- Real text-PDF resume upload, parsing, and page review UI (starting in issue `#7`)
+- React resume upload & page-review UI connected to the `/api/resumes` endpoints (issue `#8`)
 - Local LLM interview question generation and multi-turn practice sessions powered by Ollama
-- Frontend connection to live local backend endpoints
+- Frontend connection to live local interview endpoints
 
 ---
 
@@ -259,9 +351,9 @@ recruiter_ai/
 │  ├─ src/                   Application source code, styles, constants, and components
 │  ├─ public/                Static images served at root URLs
 │  └─ tests/                 Vitest + Testing Library frontend tests
-├─ backend/                  FastAPI application, SQLAlchemy models, data access, and pytest suite
-│  ├─ app/                   FastAPI startup, configuration, DB session, ORM models, and data access
-│  └─ tests/                 Backend health, CORS, schema, isolation, and cascade tests
+├─ backend/                  FastAPI application, SQLAlchemy models, PDF parser, and pytest suite
+│  ├─ app/                   Startup, config, DB session, ORM models, session auth, routers, schemas, services
+│  └─ tests/                 Backend health, CORS, schema, isolation, and PDF upload/review API tests
 ├─ database/                 PostgreSQL Docker setup, role init script, and Alembic migrations
 │  ├─ init/                  Non-superuser role and app/test database bootstrap script
 │  └─ alembic/               Migration environment and schema revision history

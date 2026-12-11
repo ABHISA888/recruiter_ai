@@ -1,6 +1,7 @@
 from collections.abc import Generator
 from functools import lru_cache
 
+from fastapi import Request
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -29,8 +30,18 @@ def get_default_session_factory() -> sessionmaker[Session]:
     return create_session_factory(engine)
 
 
-def get_db_session() -> Generator[Session, None, None]:
-    """Yield a scoped SQLAlchemy session and close it when done."""
-    session_factory = get_default_session_factory()
+def get_db_session(request: Request) -> Generator[Session, None, None]:
+    """Yield a scoped SQLAlchemy session from app state or default settings."""
+    session_factory = getattr(request.app.state, "session_factory", None)
+    if session_factory is None:
+        database_url = getattr(request.app.state, "database_url", None)
+        if database_url:
+            engine = create_db_engine(database_url)
+            session_factory = create_session_factory(engine)
+            request.app.state.db_engine = engine
+            request.app.state.session_factory = session_factory
+        else:
+            session_factory = get_default_session_factory()
+
     with session_factory() as session:
         yield session
