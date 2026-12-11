@@ -65,3 +65,20 @@ def test_docs_endpoint_loads(client: TestClient) -> None:
 def test_settings_reject_wildcard_cors() -> None:
     with pytest.raises(ValueError, match="Wildcard"):
         Settings(_env_file=None, cors_origins=["*"])
+
+
+def test_health_usable_while_postgres_offline() -> None:
+    offline_settings = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://recruiterai_app@127.0.0.1:59999/recruiterai",
+    )
+    offline_client = TestClient(create_app(offline_settings))
+    response = offline_client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_settings_have_no_default_database_credentials() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.database_url is None
+    assert settings.test_database_url is None

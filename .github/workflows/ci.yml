@@ -64,8 +64,82 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Lint backend with Ruff
-        run: ruff check .
+      - name: Start disposable PostgreSQL container with ephemeral credentials
+        run: |
+          python - <<'PY'
+          import os
+          import secrets
+          import subprocess
+          import time
+
+          admin_pw = secrets.token_urlsafe(24)
+          app_pw = secrets.token_urlsafe(24)
+          db_url = f"postgresql+psycopg://recruiterai_app:{app_pw}@127.0.0.1:5434/recruiterai"
+          test_db_url = f"postgresql+psycopg://recruiterai_app:{app_pw}@127.0.0.1:5434/recruiterai_test"
+
+          for secret in (admin_pw, app_pw, db_url, test_db_url):
+              print(f"::add-mask::{secret}", flush=True)
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"DATABASE_URL={db_url}\n")
+              env_file.write(f"TEST_DATABASE_URL={test_db_url}\n")
+
+          workspace = os.environ["GITHUB_WORKSPACE"]
+          subprocess.run(
+              [
+                  "docker",
+                  "run",
+                  "-d",
+                  "--name",
+                  "recruiterai-ci-postgres",
+                  "-p",
+                  "127.0.0.1:5434:5432",
+                  "-v",
+                  f"{workspace}/database/init:/docker-entrypoint-initdb.d:ro",
+                  "-e",
+                  "POSTGRES_USER=postgres",
+                  "-e",
+                  f"POSTGRES_PASSWORD={admin_pw}",
+                  "-e",
+                  "POSTGRES_DB=postgres",
+                  "-e",
+                  "APP_DB_USER=recruiterai_app",
+                  "-e",
+                  f"APP_DB_PASSWORD={app_pw}",
+                  "-e",
+                  "APP_DB_NAME=recruiterai",
+                  "-e",
+                  "TEST_DB_NAME=recruiterai_test",
+                  "--health-cmd=pg_isready -h 127.0.0.1 -U recruiterai_app -d recruiterai",
+                  "--health-interval=2s",
+                  "--health-timeout=5s",
+                  "--health-retries=15",
+                  "postgres:16-alpine",
+              ],
+              check=True,
+          )
+
+          for _ in range(30):
+              status = subprocess.check_output(
+                  ["docker", "inspect", "-f", "{{.State.Health.Status}}", "recruiterai-ci-postgres"],
+                  text=True,
+              ).strip()
+              if status == "healthy":
+                  break
+              time.sleep(1)
+          else:
+              raise SystemExit("Disposable PostgreSQL container failed to become healthy")
+          PY
+
+      - name: Migrate fresh PostgreSQL database
+        run: alembic -c ../database/alembic.ini upgrade head
+
+      - name: Lint backend and database scripts with Ruff
+        run: ruff check . ../database
 
       - name: Run backend pytest suite
         run: pytest -v
+
+      - name: Tear down disposable PostgreSQL container
+        if: always()
+        run: docker rm -f recruiterai-ci-postgres || true
