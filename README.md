@@ -68,15 +68,36 @@ Run these commands from the **repository root**:
    ```bash
    npm run dev
    ```
-3. Run TypeScript type-checking and build for production:
+3. Run lint, TypeScript type-checking, tests, and production build:
    ```bash
+   npm run lint
    npx tsc --noEmit
+   npm test
    npm run build
    ```
 4. Preview the production build locally:
    ```bash
    npm run preview
    ```
+
+---
+
+## ✅ Pull Request CI Checks & Solo Merge Rule
+
+GitHub Actions (`.github/workflows/ci.yml`) runs two independent jobs on every pull request targeting `main` and every push to `main`:
+
+| Check Name | What It Catches | Local Command (Directory) |
+| --- | --- | --- |
+| **Frontend checks** | Broken dependency lockfiles, ESLint/React Hooks errors, TypeScript type errors, UI interaction regressions (e.g., dialog/Escape focus flow), and Vite production build failures | `npm ci && npm run lint && npx tsc --noEmit && npm test && npm run build` (repo root) |
+| **Backend checks** | Broken Python pins, Ruff lint/import/exception issues, `/api/health` contract regressions, and CORS origin misconfigurations | `.venv/bin/ruff check . && .venv/bin/pytest -v` (`backend/`) |
+
+### Solo Merge Rule
+- Both **Frontend checks** and **Backend checks** must pass on the **latest commit** of a pull request before merging into `main`.
+- **Enforcement status**: `main` currently has branch protection disabled (`protected: false`), so GitHub does **not** automatically enforce required status checks or require a second reviewer.
+- **Manual solo-maintainer procedure**:
+  1. Push your branch and open a PR targeting `main`.
+  2. Wait for both **Frontend checks** and **Backend checks** to report green on the latest PR commit (re-run locally if either fails using the commands above).
+  3. Merge once both checks pass — no second reviewer is required for this solo repository. (If you later enable branch protection on `main`, require both `Frontend checks` and `Backend checks` with 0 required approving reviews.)
 
 ---
 
@@ -96,8 +117,9 @@ Run all backend commands below from the **`backend/`** directory:
    ```bash
    cp .env.example .env
    ```
-3. Run the backend test suite (`backend/`):
+3. Run Ruff lint and the backend test suite (`backend/`):
    ```bash
+   .venv/bin/ruff check .
    .venv/bin/pytest -v
    ```
 4. Start the Uvicorn server (`backend/`):
