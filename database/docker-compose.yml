@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: recruiterai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in database/.env or the environment}
+      POSTGRES_DB: postgres
+      APP_DB_USER: ${POSTGRES_APP_USER:-recruiterai_app}
+      APP_DB_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in database/.env or the environment}
+      APP_DB_NAME: ${POSTGRES_APP_DB:-recruiterai}
+      TEST_DB_NAME: ${POSTGRES_TEST_DB:-recruiterai_test}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - recruiterai_pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U $${APP_DB_USER:-recruiterai_app} -d $${APP_DB_NAME:-recruiterai}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  recruiterai_pgdata:

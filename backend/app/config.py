@@ -24,6 +24,18 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
+    database_url: str | None = None
+    test_database_url: str | None = None
+
+    @field_validator("database_url", "test_database_url", mode="before")
+    @classmethod
+    def normalize_optional_url(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        raise TypeError("Database URL must be a string")
 
     @field_validator("cors_origins", mode="before")
     @classmethod
