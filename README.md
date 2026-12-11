@@ -58,27 +58,33 @@ The landing page visually communicates automation, speed, and reliability using 
 
 No API keys or backend services are required to run or build the frontend. Any local `.env` / `*.local` files are ignored by Git and are not injected into the browser bundle.
 
-Run these commands from the **repository root**:
+Run these commands from the **repository root** (entering `frontend/`):
 
-1. Install dependencies:
+1. Install dependencies and start the development server (`http://localhost:3000`):
    ```bash
+   cd frontend
    npm ci
-   ```
-2. Start the development server (runs on `http://localhost:3000`):
-   ```bash
    npm run dev
    ```
-3. Run lint, TypeScript type-checking, tests, and production build:
+2. Run lint, TypeScript type-checking, tests, and production build (from `frontend/`):
    ```bash
    npm run lint
    npx tsc --noEmit
    npm test
    npm run build
    ```
-4. Preview the production build locally:
+3. Preview the production build locally (from `frontend/`):
    ```bash
    npm run preview
    ```
+
+### Deployment (Vercel)
+Because the React app now lives under `frontend/`, configure the Vercel project dashboard with:
+- **Root Directory**: `frontend`
+- **Build Command**: `npm run build`
+- **Output Directory**: `dist`
+
+*(Coordinate updating the Vercel Root Directory to `frontend` in the Vercel dashboard when merging this PR.)*
 
 ---
 
@@ -88,7 +94,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs two independent jobs on every p
 
 | Check Name | What It Catches | Local Command (Directory) |
 | --- | --- | --- |
-| **Frontend checks** | Broken dependency lockfiles, ESLint/React Hooks errors, TypeScript type errors, UI interaction regressions (e.g., dialog/Escape focus flow), and Vite production build failures | `npm ci && npm run lint && npx tsc --noEmit && npm test && npm run build` (repo root) |
+| **Frontend checks** | Broken dependency lockfiles, ESLint/React Hooks errors, TypeScript type errors, UI interaction regressions (e.g., dialog/Escape focus flow), and Vite production build failures | `npm ci && npm run lint && npx tsc --noEmit && npm test && npm run build` (`frontend/`) |
 | **Backend checks** | Broken Python pins, Ruff lint/import/exception issues, `/api/health` contract regressions, and CORS origin misconfigurations | `.venv/bin/ruff check . && .venv/bin/pytest -v` (`backend/`) |
 
 ### Solo Merge Rule
@@ -105,28 +111,25 @@ GitHub Actions (`.github/workflows/ci.yml`) runs two independent jobs on every p
 
 The backend currently provides the FastAPI foundation and `GET /api/health` liveness endpoint with explicit CORS support for the Vite frontend dev origin (`http://localhost:3000` and `http://127.0.0.1:3000`). No database, model server, or API keys are required. Tested on **Python 3.14.4**.
 
-Run all backend commands below from the **`backend/`** directory:
+Run these commands from the **repository root** (entering `backend/`):
 
-1. Create a virtual environment and install pinned dependencies:
+1. Create a virtual environment, install pinned dependencies, and start the Uvicorn server:
    ```bash
    cd backend
    python3 -m venv .venv
    .venv/bin/pip install -r requirements.txt
+   .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
    ```
-2. Optional: copy the local example config (defaults work out of the box without `.env`):
+2. Optional: copy the local example config (from `backend/`; defaults work out of the box without `.env`):
    ```bash
    cp .env.example .env
    ```
-3. Run Ruff lint and the backend test suite (`backend/`):
+3. Run Ruff lint and the backend test suite (from `backend/`):
    ```bash
    .venv/bin/ruff check .
    .venv/bin/pytest -v
    ```
-4. Start the Uvicorn server (`backend/`):
-   ```bash
-   .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
-   ```
-5. Verify the health endpoint and OpenAPI docs (from any directory while Uvicorn is running):
+4. Verify the health endpoint and OpenAPI docs (from any directory while Uvicorn is running):
    ```bash
    curl -i http://127.0.0.1:8000/api/health
    curl -i http://127.0.0.1:8000/docs
@@ -164,35 +167,25 @@ Font: Inter / system sans-serif
 
 ---
 
-## 🧩 Architecture
+## 🧩 Project Structure
 
 ```txt
-.
-├─ backend/
-│  ├─ app/
-│  │  ├─ __init__.py
-│  │  ├─ config.py
-│  │  └─ main.py
-│  ├─ tests/
-│  │  └─ test_health.py
-│  ├─ .env.example
-│  ├─ pytest.ini
-│  └─ requirements.txt
-├─ components/
-│  ├─ IntroAnimation.tsx
-│  ├─ Navbar.tsx
-│  ├─ Hero.tsx
-│  ├─ AISimulator.tsx
-│  ├─ ResumeParserDemo.tsx
-│  ├─ Flowcharts.tsx
-│  ├─ ROICalculator.tsx
-│  ├─ Metrics.tsx
-│  ├─ Integrations.tsx
-│  ├─ Testimonials.tsx
-│  ├─ FAQ.tsx
-│  ├─ CTA.tsx
-│  └─ Footer.tsx
-├─ App.tsx
-├─ index.tsx
-└─ vite.config.ts
+recruiter_ai/
+├─ frontend/                 React + TypeScript landing page, Vite config, and UI tests
+│  ├─ src/                   Application source code, styles, constants, and components
+│  ├─ public/                Static images served at root URLs
+│  └─ tests/                 Vitest + Testing Library frontend tests
+├─ backend/                  FastAPI application, Pydantic settings, and pytest suite
+│  ├─ app/                   FastAPI startup, configuration, and routes
+│  └─ tests/                 Backend health and CORS tests
+├─ .github/workflows/ci.yml  Pull request and main-branch CI workflow
+├─ .gitignore                Shared Git ignore rules for dependencies, builds, and secrets
+└─ README.md                 Project setup, structure, and CI guide
 ```
+
+*(Planned: issue `#6` will add `database/` for PostgreSQL Docker setup and Alembic migrations — not yet implemented.)*
+
+### Quick Edit Guide
+- To change the navbar, edit `frontend/src/components/Navbar.tsx`.
+- To change API startup or route registration, edit `backend/app/main.py`.
+- To change CI checks, edit `.github/workflows/ci.yml`.
