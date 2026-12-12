@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     ]
     database_url: str | None = None
     test_database_url: str | None = None
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:3b"
+    ollama_timeout_seconds: float = 30.0
 
     @field_validator("database_url", "test_database_url", mode="before")
     @classmethod

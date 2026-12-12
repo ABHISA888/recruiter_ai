@@ -317,16 +317,30 @@ rm -f /tmp/synthetic_resume.pdf /tmp/recruiterai_cookies.txt
 
 ---
 
+## 🧠 Evidence-Backed Question Generation (`POST /api/questions/generate`)
+
+Generates one grounded interview question from a **confirmed** resume revision using the local Ollama server (`OLLAMA_BASE_URL=http://127.0.0.1:11434`, `OLLAMA_MODEL=qwen2.5:3b`, `OLLAMA_TIMEOUT_SECONDS=30.0`).
+
+- **Endpoint:** `POST /api/questions/generate` (requires `recruiterai_session` cookie; owner-scoped to `resume_id` + confirmed `revision_number`)
+- **Request JSON:** `{"resume_id": "<uuid>", "revision_number": 1, "job_title": "<optional>", "job_description": "<optional>"}`
+- **Response JSON (`200`):** `{"question": "...", "source_quote": "...", "page": 1, "model": "qwen2.5:3b", "resume_id": "<uuid>", "revision_number": 1}`
+- **Prompt & Grounding Guards:**
+  - Resume pages and optional job context are wrapped strictly as untrusted data (`<resume_pages>` / `<job_context>`).
+  - Job context guides topic selection only; candidate claims must come from the confirmed resume.
+  - Validator (`backend/app/services/grounding.py`) enforces that `source_quote` appears verbatim on the cited `page` AND rejects questions that leak job-only requirements, invent numbers/technologies, or presuppose unsupported leadership/scope (`422`), plus clear errors for unconfirmed/missing revisions (`404`), malformed model JSON (`502`), unavailable Ollama/model (`503`), and timeouts (`504`).
+
+---
+
 ## 🎭 Current Showcase vs. Planned Local Practice Mode
 
 ### What is currently available
 - **Frontend Showcase & Local Resume Review UI (`frontend/`)**: Standalone client-side animated landing page (`IntroAnimation.tsx`, `Hero.tsx`, `AISimulator.tsx`, `ResumeParserDemo.tsx`, `Flowcharts.tsx`, `ROICalculator.tsx`, `Metrics.tsx`, `Integrations.tsx`, `Testimonials.tsx`, `FAQ.tsx`) plus interactive synthetic sample modals on public deployments, and the local-only `ResumeReviewWorkspace.tsx` + `src/services/resumes.ts` screen for uploading text PDFs, comparing/editing numbered pages, saving before confirming, restoring confirmed revisions on refresh, and deleting resumes via `HttpOnly` session cookies.
-- **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS (`allow_credentials=True`), `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models, owner-scoped data access, server-issued anonymous session cookies, bounded PDF text extraction (`pypdf`), and draft/revision review endpoints.
+- **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS (`allow_credentials=True`), `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models, owner-scoped data access, server-issued anonymous session cookies, bounded PDF text extraction (`pypdf`), draft/revision review endpoints, and evidence-backed single-question generation via local Ollama (`qwen2.5:3b`).
 
 ### What the future local practice mode will add (Planned — Not Yet Implemented)
 Upcoming work will extend this foundation with:
-- Local LLM interview question generation and multi-turn practice sessions powered by Ollama
-- Frontend connection to live local interview endpoints
+- Multi-turn interview sessions, answer submission, and live interview chat UI
+- Retrieval-augmented grounding and follow-up scoring across full sessions
 
 ---
 
