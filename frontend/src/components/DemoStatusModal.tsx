@@ -7,6 +7,8 @@ interface DemoStatusModalProps {
   onClose: () => void;
   onOpenSample: () => void;
   onViewWorkflow: () => void;
+  practiceModeEnabled?: boolean;
+  onOpenPractice?: () => void;
   fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
@@ -15,6 +17,8 @@ const DemoStatusModal: React.FC<DemoStatusModalProps> = ({
   onClose,
   onOpenSample,
   onViewWorkflow,
+  practiceModeEnabled = false,
+  onOpenPractice,
   fallbackFocusRef,
 }) => {
   return (
@@ -34,7 +38,9 @@ const DemoStatusModal: React.FC<DemoStatusModalProps> = ({
           About Demo Mode &amp; Local Practice
         </h2>
         <p className="text-sm sm:text-base text-gray-300 leading-relaxed mb-4">
-          This site is currently running in standalone frontend showcase mode. Account signup, live demo booking, resume uploads, and backend AI interviews are not connected yet.
+          {practiceModeEnabled
+            ? 'Local practice mode is enabled for this browser session. You can upload a text-based PDF resume or use the synthetic two-page PDF to review pages with your local FastAPI and PostgreSQL stack.'
+            : 'This public site is running in standalone frontend showcase mode. Account signup, live demo booking, resume uploads, and backend AI interviews are disabled here.'}
         </p>
         <p className="text-sm text-gray-400 leading-relaxed mb-6">
           No personal details or bookings are collected here. You can explore the clearly labeled synthetic sample or inspect the automated screening workflow below.
@@ -42,6 +48,15 @@ const DemoStatusModal: React.FC<DemoStatusModalProps> = ({
       </div>
 
       <div className="flex flex-col sm:flex-row flex-wrap gap-3 pt-4 border-t border-white/10">
+        {practiceModeEnabled && onOpenPractice && (
+          <button
+            type="button"
+            onClick={onOpenPractice}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-blue-600 text-white hover:bg-blue-500 text-sm font-bold transition-colors"
+          >
+            Upload my resume
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenSample}

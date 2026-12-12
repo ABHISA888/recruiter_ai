@@ -11,6 +11,8 @@ interface NavbarProps {
   onOpenDemoStatus: () => void;
   menuButtonRef: React.RefObject<HTMLButtonElement | null>;
   isModalOpen: boolean;
+  practiceModeEnabled?: boolean;
+  onOpenPractice?: () => void;
 }
 
 const Navbar: React.FC<NavbarProps> = ({
@@ -20,6 +22,8 @@ const Navbar: React.FC<NavbarProps> = ({
   onOpenDemoStatus,
   menuButtonRef,
   isModalOpen,
+  practiceModeEnabled = false,
+  onOpenPractice,
 }) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -105,6 +109,15 @@ const Navbar: React.FC<NavbarProps> = ({
             >
               About demo mode
             </button>
+            {practiceModeEnabled && onOpenPractice && (
+              <button
+                type="button"
+                onClick={onOpenPractice}
+                className="border border-blue-400/40 bg-blue-500/15 text-blue-200 text-[14px] font-bold px-5 py-2.5 rounded-full hover:bg-blue-500/25 transition-all whitespace-nowrap"
+              >
+                Upload my resume
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenSample}
@@ -162,6 +175,18 @@ const Navbar: React.FC<NavbarProps> = ({
               ))}
             </ul>
             <div className="pt-4 border-t border-white/10 flex flex-col gap-2.5">
+              {practiceModeEnabled && onOpenPractice && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenPractice();
+                  }}
+                  className="w-full bg-blue-600 text-white text-sm font-black px-5 py-3 rounded-full hover:bg-blue-500 transition-all"
+                >
+                  Upload my resume
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

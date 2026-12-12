@@ -15,6 +15,8 @@ import CTA from './components/CTA';
 import Footer from './components/Footer';
 import SampleDemoModal from './components/SampleDemoModal';
 import DemoStatusModal from './components/DemoStatusModal';
+import ResumeReviewWorkspace from './components/ResumeReviewWorkspace';
+import { isLocalPracticeMode } from './utils/practiceMode';
 
 type ModalKind = 'sample' | 'status' | null;
 
@@ -47,6 +49,10 @@ interface MainLandingProps {
   onNavigateHash: (hash: string) => void;
   onOpenSample: () => void;
   onOpenDemoStatus: () => void;
+  onOpenPractice: () => void;
+  onSessionResumeFound: () => void;
+  practiceModeEnabled: boolean;
+  isPracticeOpen: boolean;
   menuButtonRef: React.RefObject<HTMLButtonElement | null>;
   isModalOpen: boolean;
 }
@@ -55,6 +61,10 @@ const MainLanding: React.FC<MainLandingProps> = ({
   onNavigateHash,
   onOpenSample,
   onOpenDemoStatus,
+  onOpenPractice,
+  onSessionResumeFound,
+  practiceModeEnabled,
+  isPracticeOpen,
   menuButtonRef,
   isModalOpen,
 }) => {
@@ -96,6 +106,8 @@ const MainLanding: React.FC<MainLandingProps> = ({
         onOpenDemoStatus={onOpenDemoStatus}
         menuButtonRef={menuButtonRef}
         isModalOpen={isModalOpen}
+        practiceModeEnabled={practiceModeEnabled}
+        onOpenPractice={onOpenPractice}
       />
 
       <main id="main-content">
@@ -108,8 +120,17 @@ const MainLanding: React.FC<MainLandingProps> = ({
           <Hero
             onOpenSample={onOpenSample}
             onSeeHowItWorks={() => onNavigateHash('#process')}
+            practiceModeEnabled={practiceModeEnabled}
+            onOpenPractice={onOpenPractice}
           />
         </motion.div>
+
+        {practiceModeEnabled && (
+          <ResumeReviewWorkspace
+            isOpen={isPracticeOpen}
+            onRequestOpen={onSessionResumeFound}
+          />
+        )}
 
         {/* Feature 3: Live AI Simulation */}
         <motion.div
@@ -195,6 +216,8 @@ const MainLanding: React.FC<MainLandingProps> = ({
           <CTA
             onOpenSample={onOpenSample}
             onOpenDemoStatus={onOpenDemoStatus}
+            practiceModeEnabled={practiceModeEnabled}
+            onOpenPractice={onOpenPractice}
           />
         </motion.div>
       </main>
@@ -208,9 +231,15 @@ const MainLanding: React.FC<MainLandingProps> = ({
   );
 };
 
-const App: React.FC = () => {
+interface AppProps {
+  practiceModeEnabled?: boolean;
+}
+
+const App: React.FC<AppProps> = ({ practiceModeEnabled: practiceModeOverride }) => {
+  const practiceModeEnabled = practiceModeOverride ?? isLocalPracticeMode();
   const [loading, setLoading] = useState(true);
   const [activeModal, setActiveModal] = useState<ModalKind>(null);
+  const [isPracticeOpen, setIsPracticeOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // Prevent scroll during intro loading
@@ -254,6 +283,18 @@ const App: React.FC = () => {
     });
   }, []);
 
+  const handleOpenPractice = useCallback(() => {
+    setActiveModal(null);
+    setIsPracticeOpen(true);
+    requestAnimationFrame(() => {
+      scrollToHashTarget('#practice-review', true);
+    });
+  }, []);
+
+  const handleSessionResumeFound = useCallback(() => {
+    setIsPracticeOpen(true);
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-black text-white selection:bg-blue-500/30 font-sans overflow-x-hidden">
@@ -265,6 +306,10 @@ const App: React.FC = () => {
               onNavigateHash={handleNavigateHash}
               onOpenSample={() => setActiveModal('sample')}
               onOpenDemoStatus={() => setActiveModal('status')}
+              onOpenPractice={handleOpenPractice}
+              onSessionResumeFound={handleSessionResumeFound}
+              practiceModeEnabled={practiceModeEnabled}
+              isPracticeOpen={isPracticeOpen}
               menuButtonRef={menuButtonRef}
               isModalOpen={activeModal !== null}
             />
@@ -283,6 +328,8 @@ const App: React.FC = () => {
           onClose={handleCloseModal}
           onOpenSample={() => setActiveModal('sample')}
           onViewWorkflow={handleViewWorkflow}
+          practiceModeEnabled={practiceModeEnabled}
+          onOpenPractice={handleOpenPractice}
           fallbackFocusRef={menuButtonRef}
         />
       </div>
