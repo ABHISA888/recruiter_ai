@@ -24,6 +24,15 @@ def hash_session_token(session_token: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
+def get_practice_owner_by_token(db: Session, *, session_token: str) -> PracticeOwner | None:
+    """Resolve an existing anonymous owner from a server-issued session token."""
+    try:
+        token_hash = hash_session_token(session_token)
+    except ValueError:
+        return None
+    return db.scalar(select(PracticeOwner).where(PracticeOwner.session_token_hash == token_hash))
+
+
 def get_or_create_practice_owner(db: Session, *, session_token: str) -> PracticeOwner:
     """Return the anonymous owner for a session token, creating one if absent."""
     token_hash = hash_session_token(session_token)
@@ -37,6 +46,43 @@ def get_or_create_practice_owner(db: Session, *, session_token: str) -> Practice
     return owner
 
 
+def create_draft_resume(
+    db: Session,
+    *,
+    owner_id: uuid.UUID,
+    title: str,
+    pages: Sequence[tuple[int, str, bool]],
+    source_filename: str | None = None,
+    sha256_checksum: str | None = None,
+) -> Resume:
+    """Create a draft resume with numbered extracted pages and no confirmed revision yet."""
+    resume = Resume(
+        owner_id=owner_id,
+        title=title,
+        status="draft",
+        source_filename=source_filename,
+        sha256_checksum=sha256_checksum,
+        page_count=len(pages),
+    )
+    db.add(resume)
+    db.flush()
+
+    for page_number, extracted_text, is_blank in pages:
+        db.add(
+            ResumePage(
+                resume_id=resume.id,
+                page_number=page_number,
+                extracted_text=extracted_text,
+                draft_text=extracted_text,
+                is_blank=is_blank,
+            )
+        )
+
+    db.flush()
+    db.refresh(resume)
+    return resume
+
+
 def create_resume_with_revision(
     db: Session,
     *,
@@ -48,10 +94,11 @@ def create_resume_with_revision(
     source_filename: str | None = None,
     sha256_checksum: str | None = None,
 ) -> tuple[Resume, ResumeRevision]:
-    """Create a resume, its numbered pages, and initial revision 1 for an owner."""
+    """Create a confirmed resume, its numbered pages, and initial revision 1 for an owner."""
     resume = Resume(
         owner_id=owner_id,
         title=title,
+        status="confirmed",
         source_filename=source_filename,
         sha256_checksum=sha256_checksum,
         page_count=len(pages),
@@ -59,20 +106,25 @@ def create_resume_with_revision(
     db.add(resume)
     db.flush()
 
+    pages_snapshot: list[dict[str, int | str]] = []
     for page_number, extracted_text in pages:
         db.add(
             ResumePage(
                 resume_id=resume.id,
                 page_number=page_number,
                 extracted_text=extracted_text,
+                draft_text=extracted_text,
+                is_blank=not extracted_text.strip(),
             )
         )
+        pages_snapshot.append({"page_number": page_number, "text": extracted_text})
 
     revision = ResumeRevision(
         resume_id=resume.id,
         revision_number=1,
         reviewed_text=reviewed_text,
         review_notes=review_notes,
+        pages_snapshot=pages_snapshot,
     )
     db.add(revision)
     db.flush()
@@ -84,6 +136,7 @@ def list_resumes_for_owner(db: Session, *, owner_id: uuid.UUID) -> list[Resume]:
     stmt = (
         select(Resume)
         .where(Resume.owner_id == owner_id)
+        .options(selectinload(Resume.revisions))
         .order_by(Resume.created_at.desc(), Resume.id.desc())
     )
     return list(db.scalars(stmt).all())
@@ -100,6 +153,93 @@ def get_resume_for_owner(
         select(Resume)
         .where(Resume.id == resume_id, Resume.owner_id == owner_id)
         .options(selectinload(Resume.pages), selectinload(Resume.revisions))
+    )
+    return db.scalar(stmt)
+
+
+def update_resume_page_draft(
+    db: Session,
+    *,
+    owner_id: uuid.UUID,
+    resume_id: uuid.UUID,
+    page_number: int,
+    draft_text: str,
+) -> tuple[Resume | None, ResumePage | None]:
+    """Update draft text for one page while preserving original extraction and revisions."""
+    resume = get_resume_for_owner(db, owner_id=owner_id, resume_id=resume_id)
+    if resume is None:
+        return None, None
+
+    target_page = next((page for page in resume.pages if page.page_number == page_number), None)
+    if target_page is None:
+        return resume, None
+
+    target_page.draft_text = draft_text
+    resume.status = "draft"
+    db.flush()
+    return resume, target_page
+
+
+def confirm_resume_revision(
+    db: Session,
+    *,
+    owner_id: uuid.UUID,
+    resume_id: uuid.UUID,
+    review_notes: str | None = None,
+) -> tuple[Resume, ResumeRevision, bool] | None:
+    """Confirm current draft pages into an immutable revision, idempotently when unchanged."""
+    resume = get_resume_for_owner(db, owner_id=owner_id, resume_id=resume_id)
+    if resume is None:
+        return None
+
+    pages_snapshot: list[dict[str, int | str]] = [
+        {"page_number": page.page_number, "text": page.draft_text} for page in resume.pages
+    ]
+    non_empty_pages = [page.draft_text for page in resume.pages if page.draft_text.strip()]
+    if not non_empty_pages:
+        raise ValueError("Cannot confirm an empty resume. At least one page must contain text.")
+
+    if resume.revisions:
+        latest = resume.revisions[-1]
+        notes_unchanged = review_notes is None or review_notes == latest.review_notes
+        if latest.pages_snapshot == pages_snapshot and notes_unchanged:
+            if resume.status != "confirmed":
+                resume.status = "confirmed"
+                db.flush()
+            return resume, latest, False
+
+    next_number = (resume.revisions[-1].revision_number if resume.revisions else 0) + 1
+    combined_text = "\n\n".join(non_empty_pages)
+    revision = ResumeRevision(
+        resume_id=resume.id,
+        revision_number=next_number,
+        reviewed_text=combined_text,
+        review_notes=review_notes,
+        pages_snapshot=pages_snapshot,
+    )
+    db.add(revision)
+    resume.status = "confirmed"
+    db.flush()
+    db.refresh(resume)
+    return resume, revision, True
+
+
+def get_resume_revision_by_number_for_owner(
+    db: Session,
+    *,
+    owner_id: uuid.UUID,
+    resume_id: uuid.UUID,
+    revision_number: int,
+) -> ResumeRevision | None:
+    """Fetch a specific confirmed revision only if the parent resume belongs to owner_id."""
+    stmt = (
+        select(ResumeRevision)
+        .join(Resume, ResumeRevision.resume_id == Resume.id)
+        .where(
+            ResumeRevision.resume_id == resume_id,
+            ResumeRevision.revision_number == revision_number,
+            Resume.owner_id == owner_id,
+        )
     )
     return db.scalar(stmt)
 

@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -12,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -54,6 +57,7 @@ class Resume(Base):
     __table_args__ = (
         UniqueConstraint("id", "owner_id", name="uq_resumes_id_owner_id"),
         CheckConstraint("page_count >= 0", name="page_count_non_negative"),
+        CheckConstraint("status IN ('draft', 'confirmed')", name="status_valid"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -66,6 +70,7 @@ class Resume(Base):
         index=True,
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     source_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     sha256_checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
     page_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -118,8 +123,13 @@ class ResumePage(Base):
     )
     page_number: Mapped[int] = mapped_column(Integer, nullable=False)
     extracted_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    draft_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    is_blank: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
 
     resume: Mapped[Resume] = relationship(back_populates="pages")
@@ -149,6 +159,7 @@ class ResumeRevision(Base):
     revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
     reviewed_text: Mapped[str] = mapped_column(Text, nullable=False)
     review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pages_snapshot: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

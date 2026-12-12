@@ -78,7 +78,13 @@ def test_health_usable_while_postgres_offline() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_settings_have_no_default_database_credentials() -> None:
+def test_settings_have_no_default_database_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+
     settings = Settings(_env_file=None)
+
     assert settings.database_url is None
     assert settings.test_database_url is None
