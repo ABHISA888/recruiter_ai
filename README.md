@@ -61,12 +61,14 @@ No API keys or backend services are required to run or build the frontend. Any l
 
 Run these commands from the **repository root** (entering `frontend/`):
 
-1. Install dependencies and start the development server (`http://localhost:3000`):
+1. Install dependencies and start the development server (`http://localhost:3000`, proxying `/api/*` to `VITE_API_PROXY_TARGET` or `http://127.0.0.1:8000` in local practice mode):
    ```bash
    cd frontend
    npm ci
    npm run dev
    ```
+   - On loopback hosts (`localhost`, `127.0.0.1`, `[::1]`), local practice mode enables **"Upload my resume"** and a client-side synthetic two-page PDF option backed by FastAPI + PostgreSQL using `credentials: "include"` (`recruiterai_session` `HttpOnly` cookie).
+   - On public deployments (such as Vercel), local practice mode stays disabled (`isLocalPracticeMode()` returns `false`, or set `VITE_PRACTICE_MODE=false`), keeping the site strictly in synthetic sample mode with zero requests to `localhost` or `/api`.
 2. Run lint, TypeScript type-checking, tests, and production build (from `frontend/`):
    ```bash
    npm run lint
@@ -318,12 +320,11 @@ rm -f /tmp/synthetic_resume.pdf /tmp/recruiterai_cookies.txt
 ## 🎭 Current Showcase vs. Planned Local Practice Mode
 
 ### What is currently available
-- **Frontend Showcase**: Standalone client-side animated landing page (`IntroAnimation.tsx`, `Hero.tsx`, `AISimulator.tsx`, `ResumeParserDemo.tsx`, `Flowcharts.tsx`, `ROICalculator.tsx`, `Metrics.tsx`, `Integrations.tsx`, `Testimonials.tsx`, `FAQ.tsx`) plus interactive synthetic sample modals.
+- **Frontend Showcase & Local Resume Review UI (`frontend/`)**: Standalone client-side animated landing page (`IntroAnimation.tsx`, `Hero.tsx`, `AISimulator.tsx`, `ResumeParserDemo.tsx`, `Flowcharts.tsx`, `ROICalculator.tsx`, `Metrics.tsx`, `Integrations.tsx`, `Testimonials.tsx`, `FAQ.tsx`) plus interactive synthetic sample modals on public deployments, and the local-only `ResumeReviewWorkspace.tsx` + `src/services/resumes.ts` screen for uploading text PDFs, comparing/editing numbered pages, saving before confirming, restoring confirmed revisions on refresh, and deleting resumes via `HttpOnly` session cookies.
 - **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS (`allow_credentials=True`), `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models, owner-scoped data access, server-issued anonymous session cookies, bounded PDF text extraction (`pypdf`), and draft/revision review endpoints.
 
 ### What the future local practice mode will add (Planned — Not Yet Implemented)
 Upcoming work will extend this foundation with:
-- React resume upload & page-review UI connected to the `/api/resumes` endpoints (issue `#8`)
 - Local LLM interview question generation and multi-turn practice sessions powered by Ollama
 - Frontend connection to live local interview endpoints
 
@@ -347,10 +348,10 @@ Font: Inter / system sans-serif
 
 ```txt
 recruiter_ai/
-├─ frontend/                 React + TypeScript landing page, Vite config, and UI tests
-│  ├─ src/                   Application source code, styles, constants, and components
+├─ frontend/                 React + TypeScript landing page, Vite `/api` proxy, review UI, and tests
+│  ├─ src/                   Components, `services/resumes.ts` API client, `utils/` helpers, styles, constants
 │  ├─ public/                Static images served at root URLs
-│  └─ tests/                 Vitest + Testing Library frontend tests
+│  └─ tests/                 Vitest + Testing Library landing and save-before-confirm UI tests
 ├─ backend/                  FastAPI application, SQLAlchemy models, PDF parser, and pytest suite
 │  ├─ app/                   Startup, config, DB session, ORM models, session auth, routers, schemas, services
 │  └─ tests/                 Backend health, CORS, schema, isolation, and PDF upload/review API tests

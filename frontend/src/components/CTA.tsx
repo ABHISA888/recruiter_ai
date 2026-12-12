@@ -4,9 +4,16 @@ import { motion } from 'framer-motion';
 interface CTAProps {
   onOpenSample: () => void;
   onOpenDemoStatus: () => void;
+  practiceModeEnabled?: boolean;
+  onOpenPractice?: () => void;
 }
 
-const CTA: React.FC<CTAProps> = ({ onOpenSample, onOpenDemoStatus }) => {
+const CTA: React.FC<CTAProps> = ({
+  onOpenSample,
+  onOpenDemoStatus,
+  practiceModeEnabled = false,
+  onOpenPractice,
+}) => {
   return (
     <section className="py-24 sm:py-40 px-4 sm:px-6 relative overflow-hidden">
       {/* Background Orbs */}
@@ -47,6 +54,15 @@ const CTA: React.FC<CTAProps> = ({ onOpenSample, onOpenDemoStatus }) => {
           >
             Try a sample
           </button>
+          {practiceModeEnabled && onOpenPractice && (
+            <button
+              type="button"
+              onClick={onOpenPractice}
+              className="px-8 sm:px-12 py-5 sm:py-6 bg-blue-600 text-white font-bold rounded-full text-lg sm:text-xl hover:bg-blue-500 transition-colors"
+            >
+              Upload my resume
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenDemoStatus}

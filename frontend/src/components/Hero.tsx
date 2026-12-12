@@ -6,6 +6,8 @@ import MagneticButton from './MagneticButton';
 interface HeroProps {
   onOpenSample: () => void;
   onSeeHowItWorks: () => void;
+  practiceModeEnabled?: boolean;
+  onOpenPractice?: () => void;
 }
 
 const Bubble = ({ text, author, position, delay }: { text: string; author: string; position: string; delay: number }) => (
@@ -32,7 +34,12 @@ const Bubble = ({ text, author, position, delay }: { text: string; author: strin
   </motion.div>
 );
 
-const Hero: React.FC<HeroProps> = ({ onOpenSample, onSeeHowItWorks }) => {
+const Hero: React.FC<HeroProps> = ({
+  onOpenSample,
+  onSeeHowItWorks,
+  practiceModeEnabled = false,
+  onOpenPractice,
+}) => {
   const shouldReduceMotion = useReducedMotion();
   const [isVisible, setIsVisible] = useState(false);
   const [demoState, setDemoState] = useState<'idle' | 'playing' | 'complete'>('idle');
@@ -111,6 +118,17 @@ const Hero: React.FC<HeroProps> = ({ onOpenSample, onSeeHowItWorks }) => {
               Try a sample
             </button>
           </MagneticButton>
+          {practiceModeEnabled && onOpenPractice && (
+            <MagneticButton>
+              <button
+                type="button"
+                onClick={onOpenPractice}
+                className="px-10 py-5 bg-blue-600 text-white font-bold rounded-full hover:bg-blue-500 transition-all shadow-[0_0_40px_rgba(37,99,235,0.35)]"
+              >
+                Upload my resume
+              </button>
+            </MagneticButton>
+          )}
           <MagneticButton>
             <button
               type="button"
