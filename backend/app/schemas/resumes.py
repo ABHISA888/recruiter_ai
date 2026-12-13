@@ -76,3 +76,17 @@ class ConfirmResumeOut(BaseModel):
     status: str
     created_new_revision: bool
     revision: ResumeRevisionOut
+
+
+class ResumeSectionOut(BaseModel):
+    source_id: str
+    section_index: int | None = None
+    page: int
+    text: str
+    rank: float | None = None
+
+
+class ResumeSectionListOut(BaseModel):
+    resume_id: uuid.UUID
+    revision_number: int
+    sections: list[ResumeSectionOut]

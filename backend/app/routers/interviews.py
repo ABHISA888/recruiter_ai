@@ -16,7 +16,12 @@ from app.data_access import (
     list_interview_sessions_for_owner,
 )
 from app.db.session import get_db_session
-from app.models import InterviewQuestion, InterviewSession, PracticeOwner
+from app.models import (
+    InterviewQuestion,
+    InterviewSession,
+    PracticeOwner,
+    ResumeRevision,
+)
 from app.schemas.interviews import (
     InterviewAnswerOut,
     InterviewFeedbackItemOut,
@@ -34,8 +39,6 @@ from app.services.grounding import (
     GroundingValidationError,
     MalformedModelOutputError,
     parse_raw_feedback_output,
-    parse_raw_question_output,
-    validate_grounded_question,
     validate_interview_feedback,
 )
 from app.services.question_generator import (
@@ -44,7 +47,9 @@ from app.services.question_generator import (
     ProviderUnavailableError,
     QuestionProvider,
     get_question_provider,
+    invoke_provider_for_excerpts,
 )
+from app.services.retrieval import NoMatchingEvidenceError, retrieve_relevant_sections
 from app.session import require_practice_owner
 
 MAX_INTERVIEW_QUESTIONS = 3
@@ -96,6 +101,7 @@ def _to_turn_out(question: InterviewQuestion) -> InterviewTurnOut:
         id=question.id,
         turn_number=question.turn_number,
         prompt_text=question.prompt_text,
+        source_id=question.source_id,
         source_quote=question.source_quote,
         page=question.source_page,
         model=question.model_name,
@@ -216,29 +222,45 @@ def _build_prior_turns(questions: list[InterviewQuestion]) -> list[PriorTurnCont
 
 
 def _generate_validated_question(
-    provider: QuestionProvider,
+    db: Session,
     *,
+    owner_id: uuid.UUID,
+    revision: ResumeRevision,
+    provider: QuestionProvider,
     pages: dict[int, str],
     turn_number: int,
     prior_turns: list[PriorTurnContext],
     job_title: str | None,
     job_description: str | None,
-) -> RawGroundedQuestionOut:
+    topic: str | None = None,
+) -> tuple[RawGroundedQuestionOut, str]:
     try:
-        if hasattr(provider, "generate_interview_question"):
-            raw_output = provider.generate_interview_question(
-                pages=pages,
-                turn_number=turn_number,
-                prior_turns=prior_turns,
-                job_title=job_title,
-                job_description=job_description,
-            )
-        else:
-            raw_output = provider.generate_question(
-                pages=pages,
-                job_title=job_title,
-                job_description=job_description,
-            )
+        retrieved_excerpts = retrieve_relevant_sections(
+            db,
+            owner_id=owner_id,
+            revision=revision,
+            job_title=job_title,
+            job_description=job_description,
+            topic=topic,
+        )
+    except NoMatchingEvidenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=exc.detail,
+        ) from exc
+
+    try:
+        return invoke_provider_for_excerpts(
+            provider,
+            pages=pages,
+            retrieved_excerpts=retrieved_excerpts,
+            job_title=job_title,
+            job_description=job_description,
+            topic=topic,
+            turn_number=turn_number,
+            prior_turns=prior_turns,
+            use_interview_method=True,
+        )
     except ProviderTimeoutError as exc:
         raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=exc.detail) from exc
     except ProviderUnavailableError as exc:
@@ -247,19 +269,6 @@ def _generate_validated_question(
         ) from exc
     except MalformedModelOutputError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.detail) from exc
-
-    try:
-        candidate = parse_raw_question_output(raw_output)
-    except MalformedModelOutputError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.detail) from exc
-
-    try:
-        return validate_grounded_question(
-            candidate,
-            pages=pages,
-            job_title=job_title,
-            job_description=job_description,
-        )
     except GroundingValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -318,6 +327,7 @@ def _advance_interview_after_answered_turn(
     owner_id: uuid.UUID,
     interview_id: uuid.UUID,
     provider: QuestionProvider,
+    topic: str | None = None,
 ) -> InterviewSessionOut:
     """Generate the next question (turn 2 or 3) or final feedback after an answer is committed."""
     interview = get_interview_session_for_owner(db, owner_id=owner_id, interview_id=interview_id)
@@ -336,13 +346,17 @@ def _advance_interview_after_answered_turn(
 
     if last_turn_number < MAX_INTERVIEW_QUESTIONS:
         next_turn = last_turn_number + 1
-        validated = _generate_validated_question(
-            provider,
+        validated, source_id = _generate_validated_question(
+            db,
+            owner_id=owner_id,
+            revision=interview.revision,
+            provider=provider,
             pages=pages,
             turn_number=next_turn,
             prior_turns=prior_turns,
             job_title=interview.job_title,
             job_description=interview.job_description,
+            topic=topic,
         )
 
         locked = get_interview_session_for_owner(
@@ -364,6 +378,8 @@ def _advance_interview_after_answered_turn(
                 interview_id=locked.id,
                 turn_number=next_turn,
                 prompt_text=validated.question,
+                topic=topic,
+                source_id=source_id,
                 source_quote=validated.source_quote,
                 source_page=validated.page,
                 model_name=provider.model_name,
@@ -456,14 +472,19 @@ def start_interview(
 
     job_title = _normalize_optional_text(payload.job_title)
     job_description = _normalize_optional_text(payload.job_description)
+    topic = _normalize_optional_text(payload.topic)
 
-    validated_q1 = _generate_validated_question(
-        provider,
+    validated_q1, q1_source_id = _generate_validated_question(
+        db,
+        owner_id=owner.id,
+        revision=revision,
+        provider=provider,
         pages=pages,
         turn_number=1,
         prior_turns=[],
         job_title=job_title,
         job_description=job_description,
+        topic=topic,
     )
 
     interview = create_interview_session(
@@ -484,6 +505,8 @@ def start_interview(
         interview_id=interview.id,
         turn_number=1,
         prompt_text=validated_q1.question,
+        topic=topic,
+        source_id=q1_source_id,
         source_quote=validated_q1.source_quote,
         source_page=validated_q1.page,
         model_name=provider.model_name,
@@ -532,6 +555,7 @@ def submit_interview_answer(
 ) -> InterviewSessionOut:
     """Save one answer safely and return the next grounded question or final feedback."""
     effective_key = _resolve_idempotency_key(payload.idempotency_key, idempotency_key_header)
+    topic = _normalize_optional_text(payload.topic)
 
     interview = get_interview_session_for_owner(
         db, owner_id=owner.id, interview_id=interview_id, for_update=True
@@ -561,7 +585,7 @@ def submit_interview_answer(
                 return session_out
             db.rollback()
             return _advance_interview_after_answered_turn(
-                db, owner_id=owner.id, interview_id=interview_id, provider=provider
+                db, owner_id=owner.id, interview_id=interview_id, provider=provider, topic=topic
             )
 
     if payload.question_id is not None:
@@ -584,7 +608,7 @@ def submit_interview_answer(
                 return session_out
             db.rollback()
             return _advance_interview_after_answered_turn(
-                db, owner_id=owner.id, interview_id=interview_id, provider=provider
+                db, owner_id=owner.id, interview_id=interview_id, provider=provider, topic=topic
             )
 
         if interview.status != "in_progress":
@@ -607,7 +631,7 @@ def submit_interview_answer(
         )
         db.commit()
         return _advance_interview_after_answered_turn(
-            db, owner_id=owner.id, interview_id=interview_id, provider=provider
+            db, owner_id=owner.id, interview_id=interview_id, provider=provider, topic=topic
         )
 
     if interview.status == "completed":
@@ -632,7 +656,7 @@ def submit_interview_answer(
         )
         db.commit()
         return _advance_interview_after_answered_turn(
-            db, owner_id=owner.id, interview_id=interview_id, provider=provider
+            db, owner_id=owner.id, interview_id=interview_id, provider=provider, topic=topic
         )
 
     # Latest turn already has a saved answer, meaning the prior next-step model call failed.
@@ -646,7 +670,7 @@ def submit_interview_answer(
         )
     db.rollback()
     return _advance_interview_after_answered_turn(
-        db, owner_id=owner.id, interview_id=interview_id, provider=provider
+        db, owner_id=owner.id, interview_id=interview_id, provider=provider, topic=topic
     )
 
 

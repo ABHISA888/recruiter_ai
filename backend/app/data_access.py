@@ -14,6 +14,7 @@ from app.models import (
     ResumePage,
     ResumeRevision,
 )
+from app.services.retrieval import extract_revision_pages_map, index_revision_sections
 
 
 def hash_session_token(session_token: str) -> str:
@@ -128,6 +129,7 @@ def create_resume_with_revision(
     )
     db.add(revision)
     db.flush()
+    index_revision_sections(db, owner_id=owner_id, resume_id=resume.id, revision=revision)
     return resume, revision
 
 
@@ -206,6 +208,7 @@ def confirm_resume_revision(
             if resume.status != "confirmed":
                 resume.status = "confirmed"
                 db.flush()
+            index_revision_sections(db, owner_id=owner_id, resume_id=resume.id, revision=latest)
             return resume, latest, False
 
     next_number = (resume.revisions[-1].revision_number if resume.revisions else 0) + 1
@@ -220,6 +223,7 @@ def confirm_resume_revision(
     db.add(revision)
     resume.status = "confirmed"
     db.flush()
+    index_revision_sections(db, owner_id=owner_id, resume_id=resume.id, revision=revision)
     db.refresh(resume)
     return resume, revision, True
 
@@ -270,6 +274,7 @@ def add_resume_revision(
     )
     db.add(revision)
     db.flush()
+    index_revision_sections(db, owner_id=owner_id, resume_id=resume.id, revision=revision)
     return revision
 
 
@@ -291,13 +296,7 @@ def delete_resume_for_owner(
 
 def extract_revision_pages(revision: ResumeRevision) -> dict[int, str]:
     """Return non-empty 1-based page text mapping from a confirmed resume revision."""
-    if revision.pages_snapshot:
-        return {
-            int(item["page_number"]): str(item["text"])
-            for item in revision.pages_snapshot
-            if str(item.get("text", "")).strip()
-        }
-    return {1: revision.reviewed_text} if revision.reviewed_text.strip() else {}
+    return extract_revision_pages_map(revision)
 
 
 def create_interview_session(
@@ -385,6 +384,7 @@ def add_interview_question(
     turn_number: int,
     prompt_text: str,
     topic: str | None = None,
+    source_id: str | None = None,
     source_quote: str | None = None,
     source_page: int | None = None,
     model_name: str | None = None,
@@ -404,6 +404,7 @@ def add_interview_question(
         turn_number=turn_number,
         prompt_text=prompt_text,
         topic=topic,
+        source_id=source_id,
         source_quote=source_quote,
         source_page=source_page,
         model_name=model_name,

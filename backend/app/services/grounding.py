@@ -1,10 +1,12 @@
 import json
 import re
+from collections.abc import Sequence
 
 from pydantic import ValidationError
 
 from app.schemas.interviews import RawInterviewFeedbackOut
 from app.schemas.questions import RawGroundedQuestionOut
+from app.services.retrieval import RetrievedSection
 
 
 class MalformedModelOutputError(Exception):
@@ -403,6 +405,39 @@ def validate_grounded_question(
         source_quote=cited_quote,
         page=candidate.page,
     )
+
+
+def validate_grounded_question_against_excerpts(
+    candidate: RawGroundedQuestionOut,
+    *,
+    pages: dict[int, str],
+    retrieved_excerpts: Sequence[RetrievedSection],
+    job_title: str | None = None,
+    job_description: str | None = None,
+) -> tuple[RawGroundedQuestionOut, str]:
+    """Verify the quote against both the original cited page and retrieved excerpts."""
+    validated = validate_grounded_question(
+        candidate,
+        pages=pages,
+        job_title=job_title,
+        job_description=job_description,
+    )
+
+    matched_source_id: str | None = None
+    for excerpt in retrieved_excerpts:
+        if excerpt.page_number != validated.page:
+            continue
+        normalized_excerpt = excerpt.section_text.replace("\r\n", "\n").replace("\r", "\n")
+        if validated.source_quote in normalized_excerpt:
+            matched_source_id = excerpt.source_id
+            break
+
+    if matched_source_id is None:
+        raise GroundingValidationError(
+            f"Cited quote was not found in the retrieved resume excerpts for page {validated.page}."
+        )
+
+    return validated, matched_source_id
 
 
 def parse_raw_feedback_output(raw_text: str) -> RawInterviewFeedbackOut:
