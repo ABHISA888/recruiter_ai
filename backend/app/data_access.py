@@ -289,6 +289,17 @@ def delete_resume_for_owner(
     return True
 
 
+def extract_revision_pages(revision: ResumeRevision) -> dict[int, str]:
+    """Return non-empty 1-based page text mapping from a confirmed resume revision."""
+    if revision.pages_snapshot:
+        return {
+            int(item["page_number"]): str(item["text"])
+            for item in revision.pages_snapshot
+            if str(item.get("text", "")).strip()
+        }
+    return {1: revision.reviewed_text} if revision.reviewed_text.strip() else {}
+
+
 def create_interview_session(
     db: Session,
     *,
@@ -296,6 +307,9 @@ def create_interview_session(
     resume_id: uuid.UUID,
     resume_revision_id: uuid.UUID,
     target_role: str = "General Software Engineer",
+    job_title: str | None = None,
+    job_description: str | None = None,
+    model_name: str | None = None,
 ) -> InterviewSession | None:
     """Start an interview pinned to a specific resume revision owned by owner_id."""
     revision = db.scalar(
@@ -315,10 +329,30 @@ def create_interview_session(
         resume_id=resume_id,
         resume_revision_id=revision.id,
         target_role=target_role,
+        job_title=job_title,
+        job_description=job_description,
+        model_name=model_name,
     )
     db.add(interview)
     db.flush()
     return interview
+
+
+def list_interview_sessions_for_owner(
+    db: Session,
+    *,
+    owner_id: uuid.UUID,
+    resume_id: uuid.UUID | None = None,
+) -> list[InterviewSession]:
+    """List interview sessions owned by owner_id, newest first."""
+    stmt = select(InterviewSession).where(InterviewSession.owner_id == owner_id)
+    if resume_id is not None:
+        stmt = stmt.where(InterviewSession.resume_id == resume_id)
+    stmt = stmt.options(
+        selectinload(InterviewSession.revision),
+        selectinload(InterviewSession.questions).selectinload(InterviewQuestion.answer),
+    ).order_by(InterviewSession.started_at.desc(), InterviewSession.id.desc())
+    return list(db.scalars(stmt).all())
 
 
 def get_interview_session_for_owner(
@@ -326,6 +360,7 @@ def get_interview_session_for_owner(
     *,
     owner_id: uuid.UUID,
     interview_id: uuid.UUID,
+    for_update: bool = False,
 ) -> InterviewSession | None:
     """Fetch an interview session, its pinned revision, and Q&A history for owner_id."""
     stmt = (
@@ -335,7 +370,10 @@ def get_interview_session_for_owner(
             selectinload(InterviewSession.revision),
             selectinload(InterviewSession.questions).selectinload(InterviewQuestion.answer),
         )
+        .execution_options(populate_existing=True)
     )
+    if for_update:
+        stmt = stmt.with_for_update()
     return db.scalar(stmt)
 
 
@@ -347,6 +385,9 @@ def add_interview_question(
     turn_number: int,
     prompt_text: str,
     topic: str | None = None,
+    source_quote: str | None = None,
+    source_page: int | None = None,
+    model_name: str | None = None,
 ) -> InterviewQuestion | None:
     """Add an ordered question turn to an owner's interview session."""
     interview = db.scalar(
@@ -363,6 +404,9 @@ def add_interview_question(
         turn_number=turn_number,
         prompt_text=prompt_text,
         topic=topic,
+        source_quote=source_quote,
+        source_page=source_page,
+        model_name=model_name,
     )
     db.add(question)
     db.flush()
@@ -376,6 +420,7 @@ def add_interview_answer(
     question_id: uuid.UUID,
     answer_text: str,
     feedback_text: str | None = None,
+    idempotency_key: str | None = None,
 ) -> InterviewAnswer | None:
     """Attach a single answer to a question belonging to owner_id's interview."""
     question = db.scalar(
@@ -393,6 +438,7 @@ def add_interview_answer(
         question_id=question.id,
         answer_text=answer_text,
         feedback_text=feedback_text,
+        idempotency_key=idempotency_key,
     )
     db.add(answer)
     db.flush()

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings
+from app.routers.interviews import router as interviews_router
 from app.routers.questions import router as questions_router
 from app.routers.resumes import router as resumes_router
 
@@ -48,6 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(resumes_router)
     application.include_router(questions_router)
+    application.include_router(interviews_router)
 
     return application
 

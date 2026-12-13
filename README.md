@@ -158,7 +158,8 @@ database/
    ├─ script.py.mako                         Migration template
    └─ versions/
       ├─ 80ac63dd28c8_initial_resume_and_interview_schema.py
-      └─ b94d0615112c_add_resume_draft_state_and_page_.py
+      ├─ b94d0615112c_add_resume_draft_state_and_page_.py
+      └─ ac4ed9a6d2a3_add_interview_grounding_and_feedback_.py
 ```
 
 ### Schema Relationships & Retention
@@ -331,16 +332,83 @@ Generates one grounded interview question from a **confirmed** resume revision u
 
 ---
 
+## 💬 Three-Question Practice Interview API (Issue `#10` / Frontend Contract for `#11`)
+
+Runs a resumable, owner-scoped 3-question practice interview pinned to a **confirmed** resume revision using the local Ollama provider (`qwen2.5:3b`). All endpoints require the `recruiterai_session` `HttpOnly` cookie (`credentials: "include"` in `fetch`) and return `401` when unauthenticated or `404` for another owner's resume or interview.
+
+### Endpoint Reference
+
+| Method & Path | Purpose | Request Body / Headers | Success Response |
+| --- | --- | --- | --- |
+| `POST /api/interviews` | Pin confirmed revision and generate Q1 | `{"resume_id", "revision_number", "job_title?", "job_description?"}` | `201` `InterviewSessionOut` (`status="in_progress"`, `current_question=Q1`) |
+| `GET /api/interviews` | List caller's interview sessions (`?resume_id=` optional) | — | `200` `{"interviews": [InterviewSummaryOut...]}` |
+| `GET /api/interviews/{interview_id}` | Restore full session state after page refresh | — | `200` `InterviewSessionOut` (`turns[]`, `current_question`, `needs_retry`, `feedback`) |
+| `POST /api/interviews/{interview_id}/answers` | Save one typed answer and return next question or final feedback | `{"answer_text", "question_id?", "idempotency_key?"}` + optional `Idempotency-Key` header | `200` `InterviewSessionOut` (`Q2`, `Q3`, or `status="completed"` + `feedback`) |
+| `POST /api/interviews/{interview_id}/retry` | Retry next-question or feedback generation when `needs_retry=true` | — | `200` `InterviewSessionOut` |
+
+### Response Shape (`InterviewSessionOut`)
+
+```json
+{
+  "id": "<uuid>",
+  "resume_id": "<uuid>",
+  "resume_revision_id": "<uuid>",
+  "revision_number": 1,
+  "job_title": "Backend Engineer",
+  "job_description": null,
+  "target_role": "Backend Engineer",
+  "status": "in_progress | completed | abandoned",
+  "total_questions": 3,
+  "answered_count": 1,
+  "current_question": {
+    "id": "<uuid>",
+    "turn_number": 2,
+    "prompt_text": "...",
+    "source_quote": "...",
+    "page": 2,
+    "model": "qwen2.5:3b",
+    "created_at": "2026-12-13T12:58:14Z",
+    "answer": null
+  },
+  "needs_retry": false,
+  "turns": ["..."],
+  "feedback": {
+    "strength": {
+      "text": "Specific strength tied to a candidate answer",
+      "turn_number": 2,
+      "question_id": "<uuid>",
+      "answer_id": "<uuid>"
+    },
+    "suggestion": {
+      "text": "Actionable improvement tied to a candidate answer",
+      "turn_number": 2,
+      "question_id": "<uuid>",
+      "answer_id": "<uuid>"
+    }
+  },
+  "started_at": "2026-12-13T12:58:02Z",
+  "completed_at": "2026-12-13T12:59:29Z"
+}
+```
+
+### Frontend Integration Guarantees (Issue `#11`)
+- **Revision Pinning:** Subsequent edits (`revision_number=2+`) never mutate an active or completed interview; Q1–Q3 always ground against the pinned `resume_revision_id`.
+- **Refresh & Resume:** `GET /api/interviews/{interview_id}` returns every saved question (`prompt_text`, expandable `source_quote`, `page`), every saved `answer`, `answered_count`, `current_question`, `needs_retry`, and final `feedback`.
+- **Double-Click / Duplicate POST Safety:** Pass `question_id: current_question.id` (and/or `Idempotency-Key` / `idempotency_key`) when submitting answers. Re-sending the same submission returns `200` with the already-recorded state without saving a duplicate answer or skipping a turn; sending a conflicting answer for an already-answered question returns `409 Conflict`.
+- **Safe Timeout Retries (`needs_retry`):** Answers are committed to PostgreSQL *before* calling Ollama for the next question or final feedback. If Ollama times out (`504`) or is unavailable (`503`) after an answer is saved, `GET /api/interviews/{id}` returns `needs_retry: true` and `current_question: null`. Retrying either `POST /api/interviews/{id}/answers` (with the saved payload) or `POST /api/interviews/{id}/retry` generates at most one next question without duplicating the saved answer.
+- **Turn Cap & Constructive Feedback:** Only 3 questions are asked; submitting a 4th answer after `status="completed"` returns `409 Conflict`. Final `feedback` returns one specific `strength` and one actionable `suggestion` each tied to `turn_number`, `question_id`, and `answer_id`—with rankings, hire decisions, and personality scores explicitly rejected (`422`).
+
+---
+
 ## 🎭 Current Showcase vs. Planned Local Practice Mode
 
 ### What is currently available
 - **Frontend Showcase & Local Resume Review UI (`frontend/`)**: Standalone client-side animated landing page (`IntroAnimation.tsx`, `Hero.tsx`, `AISimulator.tsx`, `ResumeParserDemo.tsx`, `Flowcharts.tsx`, `ROICalculator.tsx`, `Metrics.tsx`, `Integrations.tsx`, `Testimonials.tsx`, `FAQ.tsx`) plus interactive synthetic sample modals on public deployments, and the local-only `ResumeReviewWorkspace.tsx` + `src/services/resumes.ts` screen for uploading text PDFs, comparing/editing numbered pages, saving before confirming, restoring confirmed revisions on refresh, and deleting resumes via `HttpOnly` session cookies.
-- **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS (`allow_credentials=True`), `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models, owner-scoped data access, server-issued anonymous session cookies, bounded PDF text extraction (`pypdf`), draft/revision review endpoints, and evidence-backed single-question generation via local Ollama (`qwen2.5:3b`).
+- **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS (`allow_credentials=True`), `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models, owner-scoped data access, server-issued anonymous session cookies, bounded PDF text extraction (`pypdf`), draft/revision review endpoints, evidence-backed single-question generation, and the resumable three-question practice interview API with answer-tied feedback via local Ollama (`qwen2.5:3b`).
 
 ### What the future local practice mode will add (Planned — Not Yet Implemented)
 Upcoming work will extend this foundation with:
-- Multi-turn interview sessions, answer submission, and live interview chat UI
-- Retrieval-augmented grounding and follow-up scoring across full sessions
+- Live practice interview chat UI wired to `/api/interviews` (issue `#11`)
 
 ---
 

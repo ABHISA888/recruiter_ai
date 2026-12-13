@@ -3,6 +3,7 @@ import re
 
 from pydantic import ValidationError
 
+from app.schemas.interviews import RawInterviewFeedbackOut
 from app.schemas.questions import RawGroundedQuestionOut
 
 
@@ -32,6 +33,24 @@ _PRESUPPOSITION_VERB_RE = re.compile(
 )
 _PRESUPPOSITION_NOUN_RE = re.compile(
     r"\byour\s+(?:experience\s+(?:with|in|leading|managing)|leadership\s+of|migration\s+to)\b",
+    re.IGNORECASE,
+)
+_HIRE_DECISION_RE = re.compile(
+    r"\b(?:strong\s+hire|no\s+hire|weak\s+hire|lean\s+hire|hire\s+decision|hiring\s+decision|"
+    r"recommend(?:ed)?\s+(?:hiring|to\s+hire|rejecting|rejection)|do\s+not\s+hire|"
+    r"advance\s+to\s+next\s+round|pass\s*/\s*fail)\b",
+    re.IGNORECASE,
+)
+_RANKING_SCORE_RE = re.compile(
+    r"\b(?:\d+(?:\.\d+)?\s*/\s*(?:5|10|100)|"
+    r"(?:score|rating|rank(?:ing)?|percentile)\s*(?:of|:|=|is)?\s*\d+(?:\.\d+)?|"
+    r"\d{1,3}\s*%\s*(?:match|fit|score|compatibility)|top\s+\d{1,2}\s*%)\b",
+    re.IGNORECASE,
+)
+_PERSONALITY_SCORE_RE = re.compile(
+    r"\b(?:personality\s+(?:score|type|profile|assessment|trait)|eq\s+score|"
+    r"cultural\s+fit\s+score|big\s+five|mbti|enneagram|extroversion|neuroticism|"
+    r"conscientiousness|agreeableness)\b",
     re.IGNORECASE,
 )
 
@@ -383,4 +402,64 @@ def validate_grounded_question(
         question=question_text,
         source_quote=cited_quote,
         page=candidate.page,
+    )
+
+
+def parse_raw_feedback_output(raw_text: str) -> RawInterviewFeedbackOut:
+    """Parse and schema-validate the model's final interview feedback JSON."""
+    cleaned = _strip_code_fences(raw_text)
+    if not cleaned:
+        raise MalformedModelOutputError("Model returned an empty feedback response.")
+
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        raise MalformedModelOutputError("Model returned invalid JSON feedback output.") from exc
+
+    if not isinstance(parsed, dict):
+        raise MalformedModelOutputError("Model feedback output must be a JSON object.")
+
+    try:
+        return RawInterviewFeedbackOut.model_validate(parsed)
+    except ValidationError as exc:
+        raise MalformedModelOutputError(
+            "Model feedback output did not match the required feedback schema."
+        ) from exc
+
+
+def validate_interview_feedback(
+    candidate: RawInterviewFeedbackOut,
+    *,
+    valid_turns: set[int],
+) -> RawInterviewFeedbackOut:
+    """Ensure final feedback is tied to answered turns without scores or hire decisions."""
+    if candidate.strength_turn_number not in valid_turns:
+        raise GroundingValidationError(
+            f"Feedback strength referenced invalid turn {candidate.strength_turn_number}."
+        )
+    if candidate.suggestion_turn_number not in valid_turns:
+        raise GroundingValidationError(
+            f"Feedback suggestion referenced invalid turn {candidate.suggestion_turn_number}."
+        )
+
+    strength_text = candidate.strength.strip()
+    suggestion_text = candidate.suggestion.strip()
+    if len(strength_text) < 10 or len(suggestion_text) < 10:
+        raise GroundingValidationError("Feedback strength and suggestion must be specific.")
+
+    combined_text = f"{strength_text}\n{suggestion_text}"
+    if (
+        _HIRE_DECISION_RE.search(combined_text)
+        or _RANKING_SCORE_RE.search(combined_text)
+        or _PERSONALITY_SCORE_RE.search(combined_text)
+    ):
+        raise GroundingValidationError(
+            "Feedback must not include rankings, hire decisions, or personality scores."
+        )
+
+    return RawInterviewFeedbackOut(
+        strength=strength_text,
+        strength_turn_number=candidate.strength_turn_number,
+        suggestion=suggestion_text,
+        suggestion_turn_number=candidate.suggestion_turn_number,
     )
