@@ -26,6 +26,12 @@ import {
   updateResumePageDraft,
   uploadResumePdf,
 } from '../services/resumes';
+import {
+  InterviewSession,
+  getInterview,
+  listInterviews,
+} from '../services/interviews';
+import PracticeInterviewPanel from './PracticeInterviewPanel';
 import { createSyntheticTwoPageResumeFile } from '../utils/syntheticResumePdf';
 
 type PageSaveState = 'idle' | 'saving' | 'error';
@@ -68,6 +74,9 @@ const ResumeReviewWorkspace: React.FC<ResumeReviewWorkspaceProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  const [activeInterview, setActiveInterview] = useState<InterviewSession | null>(null);
+  const [isLoadingInterview, setIsLoadingInterview] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const localDraftsRef = useRef<Record<number, string>>({});
   const serverDraftsRef = useRef<Record<number, string>>({});
@@ -108,6 +117,25 @@ const ResumeReviewWorkspace: React.FC<ResumeReviewWorkspaceProps> = ({
         latestRev = await getResumeRevision(detail.id, detail.latest_revision_number);
       }
       applyLoadedResume(detail, latestRev);
+
+      if (detail.latest_revision_number !== null) {
+        setIsLoadingInterview(true);
+        try {
+          const interviewList = await listInterviews(detail.id);
+          if (interviewList.interviews.length > 0) {
+            const restored = await getInterview(interviewList.interviews[0].id);
+            setActiveInterview(restored);
+          } else {
+            setActiveInterview(null);
+          }
+        } catch {
+          setActiveInterview(null);
+        } finally {
+          setIsLoadingInterview(false);
+        }
+      } else {
+        setActiveInterview(null);
+      }
     },
     [applyLoadedResume]
   );
@@ -178,6 +206,7 @@ const ResumeReviewWorkspace: React.FC<ResumeReviewWorkspaceProps> = ({
       const uploaded = await uploadResumePdf(fileToUpload, titleOverride ?? resumeTitle);
       setBackendOfflineError(null);
       applyLoadedResume(uploaded, null);
+      setActiveInterview(null);
       setSelectedFile(null);
       setResumeTitle('');
       setReviewNotes('');
@@ -393,6 +422,7 @@ const ResumeReviewWorkspace: React.FC<ResumeReviewWorkspaceProps> = ({
         setConfirmNotice(null);
         setConfirmError(null);
         setConfirmDeleteOpen(false);
+        setActiveInterview(null);
       }
     } catch (err) {
       if (err instanceof ApiError) {
@@ -940,6 +970,17 @@ const ResumeReviewWorkspace: React.FC<ResumeReviewWorkspaceProps> = ({
                 </div>
               )}
             </div>
+
+            {(confirmedRevision !== null || activeInterview !== null) && !confirmError && (
+              <PracticeInterviewPanel
+                resumeId={activeResume.id}
+                confirmedRevision={confirmedRevision}
+                initialJobDescription={jobDescriptionPreview}
+                interviewSession={activeInterview}
+                isLoadingSession={isLoadingInterview}
+                onSessionChange={setActiveInterview}
+              />
+            )}
           </div>
         )}
       </div>
