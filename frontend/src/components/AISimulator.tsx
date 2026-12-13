@@ -126,18 +126,23 @@ const AISimulator: React.FC = () => {
                         transition={{ duration: 0.8, ease: "easeInOut", delay: 2 }}
                         className="relative w-full max-w-md aspect-[4/5] bg-white/5 backdrop-blur-xl border border-white/10 rounded-[40px] shadow-2xl overflow-hidden flex flex-col p-8"
                     >
-                        <div className="flex items-center gap-3 mb-8 border-b border-white/5 pb-4">
-                            <div className="w-10 h-10 rounded-full bg-purple-500/20 flex items-center justify-center border border-purple-500/30">
-                                <motion.div
-                                    animate={{ scale: [1, 1.1, 1] }}
-                                    transition={{ duration: 2, repeat: Infinity }}
-                                    className="w-5 h-5 bg-purple-400 rounded-full blur-[2px]"
-                                />
+                        <div className="flex items-center justify-between gap-3 mb-8 border-b border-white/5 pb-4">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full bg-purple-500/20 flex items-center justify-center border border-purple-500/30">
+                                    <motion.div
+                                        animate={{ scale: [1, 1.1, 1] }}
+                                        transition={{ duration: 2, repeat: Infinity }}
+                                        className="w-5 h-5 bg-purple-400 rounded-full blur-[2px]"
+                                    />
+                                </div>
+                                <div>
+                                    <p className="font-bold text-white">AI Interview Agent</p>
+                                    <p className="text-xs text-green-400">● Scripted Sample</p>
+                                </div>
                             </div>
-                            <div>
-                                <p className="font-bold text-white">AI Interview Agent</p>
-                                <p className="text-xs text-green-400">● Live Screening</p>
-                            </div>
+                            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-purple-500/15 border border-purple-400/30 text-purple-200">
+                                Scripted
+                            </span>
                         </div>
 
                         <div className="flex-grow space-y-6 overflow-y-auto no-scrollbar">

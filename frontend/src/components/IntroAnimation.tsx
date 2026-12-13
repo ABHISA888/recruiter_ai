@@ -27,6 +27,16 @@ const IntroAnimation: React.FC<IntroAnimationProps> = ({ onComplete }) => {
         return () => timers.forEach(clearTimeout);
     }, [onComplete, shouldReduceMotion]);
 
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                onComplete();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [onComplete]);
+
     return (
         <motion.div
             initial={{ opacity: 1 }}
@@ -34,6 +44,13 @@ const IntroAnimation: React.FC<IntroAnimationProps> = ({ onComplete }) => {
             transition={{ duration: shouldReduceMotion ? 0 : 0.8, ease: "easeInOut" }}
             className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#f0f7ff] overflow-hidden px-4"
         >
+            <button
+                type="button"
+                onClick={onComplete}
+                className="fixed top-5 right-5 z-[130] min-h-11 px-4 py-2 rounded-full bg-[#404040] text-white text-xs sm:text-sm font-bold hover:bg-black transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 focus-visible:outline-offset-2"
+            >
+                Skip intro
+            </button>
             {/* Step 2: Pulsing Glow */}
             <AnimatePresence>
                 {step >= 2 && (

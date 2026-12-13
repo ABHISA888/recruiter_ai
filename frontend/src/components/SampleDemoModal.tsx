@@ -74,7 +74,7 @@ const SampleDemoModal: React.FC<SampleDemoModalProps> = ({
           Interactive Screening Sample
         </h2>
         <p className="text-sm sm:text-base text-gray-400 mb-6">
-          This walkthrough replays a pre-scripted Senior Frontend Engineer candidate sample using the RecruiterAI parser and screening visuals. Live resume upload and local LLM sessions will connect here in upcoming milestones.
+          This walkthrough replays a pre-scripted Senior Frontend Engineer candidate sample using the RecruiterAI parser and screening visuals. It runs completely in your browser with no backend or API key required.
         </p>
       </div>
 
