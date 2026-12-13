@@ -10,7 +10,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, delete, select, text
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -479,3 +479,70 @@ def test_synthetic_rag_evaluation_reports_hits_misses_and_baseline_comparison(
     # Retrieval only errs on the honest miss; baseline fails to abstain on all 3 no-match cases.
     assert summary.retrieval_citation_errors == 1
     assert summary.baseline_citation_errors == 3
+
+
+def test_pre_rag_confirmed_revision_retrieves_without_reupload(
+    clean_rag_db: Session,
+) -> None:
+    def _quote_provider(*, pages: dict[int, str], **_kwargs: object) -> str:
+        target_page = min(pages)
+        quote = [ln.strip() for ln in pages[target_page].splitlines() if ln.strip()][-1]
+        return json.dumps(
+            {
+                "question": "How did you reduce PostgreSQL query p95 latency with partial indexing?",
+                "source_quote": quote,
+                "page": target_page,
+            }
+        )
+
+    provider = FakeRetrievalProvider(_quote_provider)
+    with _create_app_with_provider(provider) as client:
+        pdf_bytes = _build_multi_page_pdf(
+            [
+                ["Jordan Lee - Backend Systems Engineer", "Built FastAPI services with Python"],
+                ["Cut PostgreSQL query p95 latency by 45% via partial indexing"],
+            ]
+        )
+        upload_resp = client.post(
+            "/api/resumes",
+            files={"file": ("legacy-confirmed.pdf", pdf_bytes, "application/pdf")},
+        )
+        assert upload_resp.status_code == 201
+        resume_id = upload_resp.json()["id"]
+
+        confirm_resp = client.post(f"/api/resumes/{resume_id}/confirm")
+        assert confirm_resp.status_code == 200
+
+        # Simulate a confirmed revision created prior to the RAG migration (zero resume_sections rows).
+        clean_rag_db.execute(delete(ResumeSection))
+        clean_rag_db.commit()
+        assert clean_rag_db.scalars(select(ResumeSection)).all() == []
+
+        # Query sections and generate a grounded question without re-uploading.
+        sections_resp = client.get(
+            f"/api/resumes/{resume_id}/revisions/1/sections",
+            params={"q": "PostgreSQL latency"},
+        )
+        assert sections_resp.status_code == 200
+        sections = sections_resp.json()["sections"]
+        assert len(sections) >= 1
+        assert sections[0]["page"] == 2
+        assert "PostgreSQL" in sections[0]["text"]
+
+        # Clear resume_sections again to verify /api/questions/generate also backfills lazily.
+        clean_rag_db.execute(delete(ResumeSection))
+        clean_rag_db.commit()
+
+        gen_resp = client.post(
+            "/api/questions/generate",
+            json={
+                "resume_id": resume_id,
+                "revision_number": 1,
+                "topic": "PostgreSQL latency",
+            },
+        )
+        assert gen_resp.status_code == 200, gen_resp.text
+        gen_data = gen_resp.json()
+        assert gen_data["page"] == 2
+        assert gen_data["source_quote"] == "Cut PostgreSQL query p95 latency by 45% via partial indexing"
+        assert gen_data["source_id"].startswith("p2-s1-")

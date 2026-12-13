@@ -10,9 +10,46 @@ This project was built as part of an internship assignment with a strong focus o
 
 ---
 
-## 🚀 Live Demo
+## 🚀 Live Demo & Verified Release
 
-🔗 Deployed Link: [Live](https://recruiter-ai-blue.vercel.app/)
+- **Public Sample URL**: [https://recruiter-ai-blue.vercel.app/](https://recruiter-ai-blue.vercel.app/)
+  - Strictly static scripted sample (`Synthetic Sample • Simulated Preview`): visitors can skip the intro (`Skip intro`), launch the scripted screening sample (`Try a sample`), and return to the showcase (`Back to showcase`).
+  - Makes **zero requests** to `localhost` or `/api` and does not expose real resume upload (`Upload my resume` is disabled outside loopback practice hosts or when `VITE_PRACTICE_MODE=false`).
+- **Verified Public Deployment SHA**: `4c476685cb0f9adbd89d918037cd1111c6014351` (deployed `2026-12-13T14:44:25Z` via PR `#27` / preview `https://recruiter-42g39tmw5-abhisa8888-gmailcoms-projects.vercel.app`)
+- **Local Practice Walkthrough Recording**: [docs/walkthrough/local-practice-walkthrough.mp4](docs/walkthrough/local-practice-walkthrough.mp4) (end-to-end local browser session: synthetic two-page PDF upload, Page 2 correction and save, Revision `#1` confirmation, grounded 3-turn interview with expanded source quotes/pages via local Ollama `qwen2.5:3b`, and final constructive feedback)
+
+---
+
+## 🏗️ System Architecture
+
+```txt
+┌────────────────────────────────────────────────────────────────────────────┐
+│ Public Demo (Vercel: https://recruiter-ai-blue.vercel.app/)                │
+│  isLocalPracticeMode() === false                                           │
+│  React + Vite SPA -> Scripted Sample Replay (0 /api or localhost calls)    │
+└────────────────────────────────────────────────────────────────────────────┘
+
+┌────────────────────────────────────────────────────────────────────────────┐
+│ Local Practice Mode (127.0.0.1 / localhost)                                │
+│  React + Vite (/api/* proxy -> http://127.0.0.1:8000 or 8001)              │
+│     │                                                                      │
+│     ▼                                                                      │
+│  FastAPI Backend (backend/app/main.py)                                     │
+│     ├─ Owner Session Cookie (recruiterai_session HttpOnly)                 │
+│     ├─ PDF Parser & Review (pypdf -> draft pages -> confirmed revision)    │
+│     ├─ Retrieval (PostgreSQL FTS GIN index + lazy pre-RAG backfill)        │
+│     ├─ Grounding Validator (exact quote in retrieved excerpts & page)      │
+│     └─ Interview State Machine (3 idempotent turns + Ollama qwen2.5:3b)    │
+│     │                                                                      │
+│     ▼                                                                      │
+│  PostgreSQL 16 (database/alembic/ revisions -> head 8c8a9f57b68b)          │
+│     practice_owners ─▶ resumes ─▶ resume_pages / resume_revisions          │
+│                                      ├─▶ resume_sections (tsvector GIN)    │
+│                                      └─▶ interview_sessions ─▶ Q&A turns   │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Confirmed revisions created prior to migration `8c8a9f57b68b` (with zero rows in `resume_sections`) are lazily backfilled from their stored `pages_snapshot` on first query or interview start without requiring a re-upload.
 
 ---
 
@@ -81,13 +118,30 @@ Run these commands from the **repository root** (entering `frontend/`):
    npm run preview
    ```
 
-### Deployment (Vercel)
-Because the React app now lives under `frontend/`, configure the Vercel project dashboard with:
+### Deployment (Vercel) & CI-Gated Production Release
+
+Because the React app lives under `frontend/`, configure the Vercel project dashboard with:
 - **Root Directory**: `frontend`
 - **Build Command**: `npm run build`
 - **Output Directory**: `dist`
 
-*(Coordinate updating the Vercel Root Directory to `frontend` in the Vercel dashboard when merging this PR.)*
+#### CI Gate Configuration (`frontend/vercel.json` + `.github/workflows/ci.yml`)
+1. `frontend/vercel.json` sets `"git": { "deploymentEnabled": { "main": false } }` so pushes/merges to `main` no longer trigger un-gated `vercel[bot]` production deploys ahead of GitHub Actions, while PR preview deployments stay enabled on feature branches.
+2. On `push` to `main`, `.github/workflows/ci.yml` runs the `Promote public demo` (`promote`) job only after both `frontend` (`Frontend checks`) and `backend` (`Backend checks`) finish with `success`.
+3. `.github/scripts/promote_demo.py` verifies `frontend=success` and `backend=success` on the exact `github.sha`, verifies the built `frontend/dist` bundle (`VITE_PRACTICE_MODE=false`) contains zero hardcoded loopback URLs or practice overrides, and runs `vercel pull`, `vercel build --prod`, and `vercel deploy --prebuilt --prod` inside `frontend/`.
+
+#### Required Repository Secrets & Dashboard Settings
+Configure these **GitHub Actions Repository Secrets** before enabling live CI promotion:
+- `VERCEL_TOKEN`: Vercel personal/team access token with deployment scope
+- `VERCEL_ORG_ID`: Vercel Team/Personal Account ID
+- `VERCEL_PROJECT_ID`: Vercel project ID for `recruiter_ai`
+
+In the **Vercel Project Dashboard** (`Settings -> Git`), confirm:
+- **Ignored Build Step** / Git settings respect `frontend/vercel.json` (`deploymentEnabled.main: false`) so `main` is only promoted by `.github/workflows/ci.yml`. *(Verification note: because `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` are not yet set in repository secrets, live `vercel deploy --prod` from GitHub Actions remains pending secret configuration; local and pytest verification confirmed `.github/scripts/promote_demo.py` exits `1` and leaves the target untouched when `backend=failure`, and exits `0` promoting the exact verified build when both checks pass.)*
+
+#### Rollback Steps
+1. **Immediate Vercel Production Rollback**: In Vercel Dashboard (`Deployments`), select the last known-good production deployment (for example SHA `4c476685cb0f9adbd89d918037cd1111c6014351`) and click **Instant Rollback** (or run `npx vercel rollback <deployment-url> --token "$VERCEL_TOKEN"`).
+2. **Git Re-promotion**: Revert the offending commit on `main` via a new PR, wait for `Frontend checks` and `Backend checks` to pass, and let the `Promote public demo` job promote the reverted commit.
 
 ---
 
@@ -467,13 +521,36 @@ recruiter_ai/
 ├─ database/                 PostgreSQL Docker setup, role init script, and Alembic migrations
 │  ├─ init/                  Non-superuser role and app/test database bootstrap script
 │  └─ alembic/               Migration environment and schema revision history
-├─ .github/workflows/ci.yml  Pull request and main-branch CI workflow
+├─ docs/walkthrough/         Recorded E2E local practice walkthrough MP4
+├─ .github/
+│  ├─ workflows/ci.yml       PR checks + CI-gated main production promotion job
+│  └─ scripts/promote_demo.py Release gate, public bundle scan, and Vercel promoter
 ├─ .gitignore                Shared Git ignore rules for dependencies, builds, and secrets
-└─ README.md                 Project setup, schema, structure, and CI guide
+└─ README.md                 Project setup, architecture, eval, release gate, and walkthrough guide
 ```
 
 ### Quick Edit Guide
 - To change the navbar, edit `frontend/src/components/Navbar.tsx`.
 - To change API startup or route registration, edit `backend/app/main.py`.
 - To change ORM models or owner-scoped queries, edit `backend/app/models/practice.py` and `backend/app/data_access.py`.
-- To change CI checks, edit `.github/workflows/ci.yml`.
+- To change CI checks or the promotion gate, edit `.github/workflows/ci.yml` and `.github/scripts/promote_demo.py`.
+
+---
+
+## 📋 Issue & Merged PR Delivery Index
+
+| Issue | Merged PR | Merge SHA | Summary |
+| --- | --- | --- | --- |
+| `#3` | `#16` (`chore/frontend-baseline`) | `5d9dcb8` | Prepare frontend baseline for local practice backend |
+| `#14` | `#17` (`feat/landing-navigation-actions`) | `994cc09` | Make landing navigation and scripted sample modal functional |
+| `#4` | `#18` (`feat/fastapi-foundation`) | `6fc398c` | FastAPI foundation, settings, and offline-safe `/api/health` |
+| `#5` | `#19` (`ci/github-actions-checks`) | `eb9a887` | GitHub Actions checks for frontend and backend |
+| `—` | `#20` (`refactor/organize-project-folders`) | `7a4ec07` | Organize React app under `frontend/` |
+| `#6` | `#21` (`feat/postgres-schema`) | `22c5d69` | PostgreSQL 16 schema and Alembic migrations |
+| `#7` | `#22` (`feat/pdf-upload-review-api`) | `05c4af4` | Text PDF upload, page drafts, and confirmed revisions API |
+| `#8` | `#23` (`feat/resume-review-ui`) | `a9c359` | Resume upload and page-by-page review UI |
+| `#9` | `#24` (`feat/ollama-grounded-question`) | `55805cd` | Grounded question generation via local Ollama |
+| `#10` | `#25` (`feat/interview-session-api`) | `132dea4` | Persistent, retry-safe 3-question interview API |
+| `#11` | `#26` (`feat/practice-interview-ui`) | `302d208` | Live 3-question practice interview UI in local practice mode |
+| `#12` | `#27` (`feat/rag-retrieval-evaluation`) | `4c47668` | PostgreSQL FTS retrieval, strict grounding, and evaluation |
+| `#13` | Pending (`ci/verified-demo-release`) | `—` | CI-gated Vercel release, public demo verification, walkthrough video, and README |
