@@ -127,7 +127,7 @@ def clean_db(api_pg_engine: Engine) -> Generator[Session, None, None]:
             text(
                 "TRUNCATE TABLE "
                 "interview_answers, interview_questions, interview_sessions, "
-                "resume_revisions, resume_pages, resumes, practice_owners "
+                "resume_sections, resume_revisions, resume_pages, resumes, practice_owners "
                 "RESTART IDENTITY CASCADE"
             )
         )

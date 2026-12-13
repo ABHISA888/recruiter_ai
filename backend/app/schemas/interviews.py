@@ -9,12 +9,14 @@ class StartInterviewIn(BaseModel):
     revision_number: int = Field(ge=1)
     job_title: str | None = Field(default=None, max_length=200)
     job_description: str | None = Field(default=None, max_length=10_000)
+    topic: str | None = Field(default=None, max_length=200)
 
 
 class SubmitAnswerIn(BaseModel):
     answer_text: str = Field(min_length=1, max_length=10_000)
     question_id: uuid.UUID | None = None
     idempotency_key: str | None = Field(default=None, max_length=128)
+    topic: str | None = Field(default=None, max_length=200)
 
     @field_validator("answer_text")
     @classmethod
@@ -50,6 +52,7 @@ class InterviewTurnOut(BaseModel):
     id: uuid.UUID
     turn_number: int
     prompt_text: str
+    source_id: str | None = None
     source_quote: str | None
     page: int | None
     model: str | None

@@ -205,7 +205,7 @@ def clean_interview_db(interview_pg_engine: Engine) -> Generator[Session, None, 
             text(
                 "TRUNCATE TABLE "
                 "interview_answers, interview_questions, interview_sessions, "
-                "resume_revisions, resume_pages, resumes, practice_owners "
+                "resume_sections, resume_revisions, resume_pages, resumes, practice_owners "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -263,7 +263,9 @@ def test_full_three_question_interview_refresh_and_pinned_revision(
                 "resume_id": resume_id,
                 "revision_number": rev1_num,
                 "job_title": "Backend Engineer",
-                "job_description": "Looking for FastAPI and PostgreSQL backend experience.",
+                "job_description": (
+                    "Looking for FastAPI, PostgreSQL, and internal automation tools experience."
+                ),
             },
         )
         assert start.status_code == 201

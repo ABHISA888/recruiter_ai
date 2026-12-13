@@ -159,7 +159,8 @@ database/
    └─ versions/
       ├─ 80ac63dd28c8_initial_resume_and_interview_schema.py
       ├─ b94d0615112c_add_resume_draft_state_and_page_.py
-      └─ ac4ed9a6d2a3_add_interview_grounding_and_feedback_.py
+      ├─ ac4ed9a6d2a3_add_interview_grounding_and_feedback_.py
+      └─ 8c8a9f57b68b_add_resume_sections_fts_table_and_.py
 ```
 
 ### Schema Relationships & Retention
@@ -170,6 +171,7 @@ database/
 | `resumes` | Resume metadata scoped to an owner | `owner_id` FK (`CASCADE`), unique `(id, owner_id)` | Target row **deleted** |
 | `resume_pages` | Numbered extracted pages per resume | `resume_id` FK (`CASCADE`), unique `(resume_id, page_number)`, `page_number >= 1` | **Cascade deleted** |
 | `resume_revisions` | Immutable reviewed text snapshots | `resume_id` FK (`CASCADE`), unique `(resume_id, revision_number)`, `revision_number >= 1` | **Cascade deleted** |
+| `resume_sections` | Indexed revision sections (`source_id`, `page_number`, stored `tsvector` GIN index) | Composite FKs to `practice_owners`, `resumes(id, owner_id)`, `resume_revisions(id, resume_id)` (`CASCADE`) | **Cascade deleted** |
 | `interview_sessions` | Practice interviews pinned to a revision | Composite FKs to `resumes(id, owner_id)` and `resume_revisions(id, resume_id)` (`CASCADE`) | **Cascade deleted** |
 | `interview_questions` | Ordered interview turns | `interview_session_id` FK (`CASCADE`), unique `(interview_session_id, turn_number)` | **Cascade deleted** |
 | `interview_answers` | Single answer per question | `question_id` FK (`CASCADE`), unique `question_id` | **Cascade deleted** |
@@ -245,7 +247,8 @@ All resume operations are scoped to an anonymous server-issued session credentia
 | `GET /api/resumes/{resume_id}` | Read resume, original `extracted_text`, `draft_text`, and revisions | — | `200` `ResumeDetailOut` |
 | `PATCH /api/resumes/{resume_id}/pages/{page_number}` | Edit draft text for 1-based page (`extracted_text` & prior revisions stay intact) | `{"draft_text": "..."}` | `200` `{"resume_id", "status": "draft", "page": ResumePageOut}` |
 | `POST /api/resumes/{resume_id}/confirm` | Save confirmed immutable revision (idempotent if unchanged) | Optional `{"review_notes": "..."}` | `200` `{"resume_id", "status": "confirmed", "created_new_revision", "revision"}` |
-| `GET /api/resumes/{resume_id}/revisions/{revision_number}` | Fetch a specific confirmed revision snapshot | — | `200` `ResumeRevisionOut` (`reviewed_text`, `pages[]`) |
+| `GET /api/resumes/{resume_id}/revisions/{revision_number}` | Fetch a specific confirmed revision snapshot owned by the caller | — | `200` `ResumeRevisionOut` (`reviewed_text`, `pages[]`) |
+| `GET /api/resumes/{resume_id}/revisions/{revision_number}/sections` | List or search (`?q=`) FTS-indexed sections for a confirmed revision | Optional `?q=` query string | `200` `ResumeSectionListOut` (or `422` if `?q=` matches no evidence) |
 | `DELETE /api/resumes/{resume_id}` | Delete resume and cascade pages, revisions, and interviews | — | `204 No Content` |
 
 ### Reproducible `curl` Walkthrough (Synthetic PDF)
@@ -320,15 +323,16 @@ rm -f /tmp/synthetic_resume.pdf /tmp/recruiterai_cookies.txt
 
 ## 🧠 Evidence-Backed Question Generation (`POST /api/questions/generate`)
 
-Generates one grounded interview question from a **confirmed** resume revision using the local Ollama server (`OLLAMA_BASE_URL=http://127.0.0.1:11434`, `OLLAMA_MODEL=qwen2.5:3b`, `OLLAMA_TIMEOUT_SECONDS=30.0`).
+Retrieves up to three matching sections from a **confirmed** resume revision via PostgreSQL full-text search (`resume_sections`) and generates one grounded interview question using the local Ollama server (`OLLAMA_BASE_URL=http://127.0.0.1:11434`, `OLLAMA_MODEL=qwen2.5:3b`, `OLLAMA_TIMEOUT_SECONDS=30.0`).
 
 - **Endpoint:** `POST /api/questions/generate` (requires `recruiterai_session` cookie; owner-scoped to `resume_id` + confirmed `revision_number`)
-- **Request JSON:** `{"resume_id": "<uuid>", "revision_number": 1, "job_title": "<optional>", "job_description": "<optional>"}`
-- **Response JSON (`200`):** `{"question": "...", "source_quote": "...", "page": 1, "model": "qwen2.5:3b", "resume_id": "<uuid>", "revision_number": 1}`
+- **Request JSON:** `{"resume_id": "<uuid>", "revision_number": 1, "job_title": "<optional>", "job_description": "<optional>", "topic": "<optional>"}`
+- **Response JSON (`200`):** `{"question": "...", "source_quote": "...", "page": 1, "source_id": "p1-s1-...", "retrieved_sources": [{"source_id": "...", "page": 1, "text": "...", "rank": 0.4}], "model": "qwen2.5:3b", "resume_id": "<uuid>", "revision_number": 1}`
+- **No-Evidence Response (`422`):** When `job_title`, `job_description`, or `topic` contains no matching terms in the owner's pinned `resume_sections`, returns `422 Unprocessable Content` with `{"detail": "No matching resume evidence was found in the confirmed revision for the provided role, job description, or topic. Broaden the topic or update your resume review."}` without calling Ollama.
 - **Prompt & Grounding Guards:**
-  - Resume pages and optional job context are wrapped strictly as untrusted data (`<resume_pages>` / `<job_context>`).
-  - Job context guides topic selection only; candidate claims must come from the confirmed resume.
-  - Validator (`backend/app/services/grounding.py`) enforces that `source_quote` appears verbatim on the cited `page` AND rejects questions that leak job-only requirements, invent numbers/technologies, or presuppose unsupported leadership/scope (`422`), plus clear errors for unconfirmed/missing revisions (`404`), malformed model JSON (`502`), unavailable Ollama/model (`503`), and timeouts (`504`).
+  - Only the top-3 retrieved excerpts (with `source_id` and `page`) are passed to Ollama, wrapped strictly as untrusted data (`<resume_pages>` / `<job_context>`).
+  - Job context guides topic selection only; candidate claims must come from the retrieved excerpts.
+  - Validator (`backend/app/services/grounding.py`) enforces that `source_quote` appears verbatim in **both** the retrieved excerpts and the cited `page` of the confirmed revision, AND rejects questions that leak job-only requirements, invent numbers/technologies, or presuppose unsupported leadership/scope (`422`), plus clear errors for unconfirmed/missing revisions (`404`), malformed model JSON (`502`), unavailable Ollama/model (`503`), and timeouts (`504`).
 
 ---
 
@@ -400,15 +404,38 @@ Runs a resumable, owner-scoped 3-question practice interview pinned to a **confi
 
 ---
 
-## 🎭 Current Showcase vs. Planned Local Practice Mode
+## 🔍 PostgreSQL FTS Retrieval & Grounding Evaluation (Issue `#12`)
+
+Confirmed resume revisions are automatically split into deterministic sections (`source_id`, `page_number`, `section_text`) and indexed in `resume_sections` using a PostgreSQL stored `tsvector('english', ...)` column with a GIN index. Both `POST /api/questions/generate` and `POST /api/interviews` (plus `/answers` and `/retry`) retrieve up to 3 owner- and revision-scoped excerpts, pass **only** those excerpts to Ollama, verify returned quotes against **both** the retrieved excerpts and original cited page, and return `422` when no evidence matches.
+
+Run the synthetic evaluation harness against PostgreSQL and local Ollama (`qwen2.5:3b`) from `backend/`:
+
+```bash
+.venv/bin/python eval_rag.py
+```
+
+Observed results across the 12-case synthetic dataset (`backend/tests/fixtures/synthetic_rag_eval.json`: 9 positive cases across 3–4 page resumes + 3 no-match cases):
+
+| Metric | PostgreSQL FTS Top-3 | Full-Resume Baseline |
+| --- | --- | --- |
+| Expected-page hit@3 (positive) | `8/9` (1 honest keyword-gap miss: `r1_paraphrase_container_orchestration`) | N/A |
+| No-match abstentions | `3/3` (`422` without calling Ollama) | `0/3` (passes full resume anyway) |
+| Expected page cited (verified) | `6/9` | `5/9` |
+| Total citation / grounding errors (12 cases) | `3/12` | `6/12` |
+| Average observed latency | `4114.02 ms` (`5.65 ms` FTS) | `4507.81 ms` |
+
+*Honest miss note:* `r1_paraphrase_container_orchestration` queries `"container orchestration"` against a page mentioning `"Docker Compose local environments"` without the literal words `"container"` or `"orchestration"`, demonstrating the lexical boundary of keyword FTS.
+
+---
+
+## 🎭 Current Showcase vs. Local Practice Mode
 
 ### What is currently available
-- **Frontend Showcase & Local Resume Review UI (`frontend/`)**: Standalone client-side animated landing page (`IntroAnimation.tsx`, `Hero.tsx`, `AISimulator.tsx`, `ResumeParserDemo.tsx`, `Flowcharts.tsx`, `ROICalculator.tsx`, `Metrics.tsx`, `Integrations.tsx`, `Testimonials.tsx`, `FAQ.tsx`) plus interactive synthetic sample modals on public deployments, and the local-only `ResumeReviewWorkspace.tsx` + `src/services/resumes.ts` screen for uploading text PDFs, comparing/editing numbered pages, saving before confirming, restoring confirmed revisions on refresh, and deleting resumes via `HttpOnly` session cookies.
-- **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS (`allow_credentials=True`), `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models, owner-scoped data access, server-issued anonymous session cookies, bounded PDF text extraction (`pypdf`), draft/revision review endpoints, evidence-backed single-question generation, and the resumable three-question practice interview API with answer-tied feedback via local Ollama (`qwen2.5:3b`).
+- **Frontend Showcase & Local Practice UI (`frontend/`)**: Standalone client-side animated landing page (`IntroAnimation.tsx` with Skip intro control, `Hero.tsx`, `AISimulator.tsx` visibly labeled `Scripted Sample`, `ResumeParserDemo.tsx`, `Flowcharts.tsx`, `ROICalculator.tsx`, `Metrics.tsx`, `Integrations.tsx`, `Testimonials.tsx`, `FAQ.tsx`) plus interactive synthetic sample modals on public deployments, and the local-only `ResumeReviewWorkspace.tsx` + `PracticeInterviewPanel.tsx` for uploading text PDFs, comparing/editing numbered pages, confirming immutable revisions, running resumable 3-question interviews with expandable source quotes/pages and safe timeout retries, and viewing constructive final feedback via `HttpOnly` session cookies.
+- **Backend & Database (`backend/`, `database/`)**: FastAPI `create_app()` factory, Pydantic `Settings`, explicit Vite dev-origin CORS (`allow_credentials=True`), `GET /api/health` returning `{"status":"ok"}` even when PostgreSQL is offline, PostgreSQL 16 Docker setup, Alembic schema migrations, SQLAlchemy models (`resume_sections` with GIN FTS), owner-scoped data access, server-issued anonymous session cookies, bounded PDF text extraction (`pypdf`), draft/revision review endpoints, PostgreSQL FTS retrieval + dual grounding validation (`422` on no-match), and the resumable three-question practice interview API with answer-tied feedback via local Ollama (`qwen2.5:3b`).
 
-### What the future local practice mode will add (Planned — Not Yet Implemented)
-Upcoming work will extend this foundation with:
-- Live practice interview chat UI wired to `/api/interviews` (issue `#11`)
+### Future Enhancements
+- Semantic / embedding-based retrieval fallback if paraphrase misses in keyword FTS warrant it.
 
 ---
 

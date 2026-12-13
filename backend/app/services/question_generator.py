@@ -1,3 +1,4 @@
+import inspect
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -8,7 +9,13 @@ import httpx2
 from fastapi import Request
 
 from app.config import get_settings
-from app.services.grounding import MalformedModelOutputError
+from app.schemas.questions import RawGroundedQuestionOut
+from app.services.grounding import (
+    MalformedModelOutputError,
+    parse_raw_question_output,
+    validate_grounded_question_against_excerpts,
+)
+from app.services.retrieval import RetrievedSection, excerpts_to_pages_map
 
 
 class ProviderUnavailableError(Exception):
@@ -88,11 +95,25 @@ def _format_resume_and_job_blocks(
     pages: dict[int, str],
     job_title: str | None = None,
     job_description: str | None = None,
+    topic: str | None = None,
+    retrieved_excerpts: Sequence[RetrievedSection] | None = None,
 ) -> str:
-    ordered_pages = [
-        {"page": page_num, "text": pages[page_num]} for page_num in sorted(pages)
-    ]
+    if retrieved_excerpts is not None:
+        ordered_pages = [
+            {
+                "source_id": excerpt.source_id,
+                "page": excerpt.page_number,
+                "text": excerpt.section_text,
+            }
+            for excerpt in retrieved_excerpts
+        ]
+    else:
+        ordered_pages = [
+            {"page": page_num, "text": pages[page_num]} for page_num in sorted(pages)
+        ]
     job_payload: dict[str, str] = {}
+    if topic and topic.strip():
+        job_payload["topic"] = topic.strip()
     if job_title and job_title.strip():
         job_payload["job_title"] = job_title.strip()
     if job_description and job_description.strip():
@@ -113,6 +134,8 @@ def build_question_messages(
     pages: dict[int, str],
     job_title: str | None = None,
     job_description: str | None = None,
+    topic: str | None = None,
+    retrieved_excerpts: Sequence[RetrievedSection] | None = None,
 ) -> list[dict[str, str]]:
     """Build system and user messages treating resume and job text strictly as data."""
     system_prompt = (
@@ -134,6 +157,8 @@ def build_question_messages(
         pages=pages,
         job_title=job_title,
         job_description=job_description,
+        topic=topic,
+        retrieved_excerpts=retrieved_excerpts,
     )
 
     return [
@@ -149,6 +174,8 @@ def build_interview_question_messages(
     prior_turns: Sequence[PriorTurnContext],
     job_title: str | None = None,
     job_description: str | None = None,
+    topic: str | None = None,
+    retrieved_excerpts: Sequence[RetrievedSection] | None = None,
 ) -> list[dict[str, str]]:
     """Build messages for turn 1..3 of a practice interview with prior turns as untrusted data."""
     if not prior_turns:
@@ -156,6 +183,8 @@ def build_interview_question_messages(
             pages=pages,
             job_title=job_title,
             job_description=job_description,
+            topic=topic,
+            retrieved_excerpts=retrieved_excerpts,
         )
 
     system_prompt = (
@@ -186,8 +215,15 @@ def build_interview_question_messages(
         for turn in prior_turns
     ]
 
+    blocks = _format_resume_and_job_blocks(
+        pages=pages,
+        job_title=job_title,
+        job_description=job_description,
+        topic=topic,
+        retrieved_excerpts=retrieved_excerpts,
+    )
     user_content = (
-        f"{_format_resume_and_job_blocks(pages=pages, job_title=job_title, job_description=job_description)}\n\n"
+        f"{blocks}\n\n"
         "<prior_turns>\n"
         f"{json.dumps(turns_payload, ensure_ascii=False)}\n"
         "</prior_turns>"
@@ -311,11 +347,15 @@ class OllamaQuestionProvider:
         pages: dict[int, str],
         job_title: str | None = None,
         job_description: str | None = None,
+        topic: str | None = None,
+        retrieved_excerpts: Sequence[RetrievedSection] | None = None,
     ) -> str:
         messages = build_question_messages(
             pages=pages,
             job_title=job_title,
             job_description=job_description,
+            topic=topic,
+            retrieved_excerpts=retrieved_excerpts,
         )
         return self._post_chat(messages=messages, response_schema=OLLAMA_RESPONSE_SCHEMA)
 
@@ -327,6 +367,8 @@ class OllamaQuestionProvider:
         prior_turns: Sequence[PriorTurnContext],
         job_title: str | None = None,
         job_description: str | None = None,
+        topic: str | None = None,
+        retrieved_excerpts: Sequence[RetrievedSection] | None = None,
     ) -> str:
         messages = build_interview_question_messages(
             pages=pages,
@@ -334,6 +376,8 @@ class OllamaQuestionProvider:
             prior_turns=prior_turns,
             job_title=job_title,
             job_description=job_description,
+            topic=topic,
+            retrieved_excerpts=retrieved_excerpts,
         )
         return self._post_chat(messages=messages, response_schema=OLLAMA_RESPONSE_SCHEMA)
 
@@ -371,4 +415,53 @@ def get_question_provider(request: Request) -> QuestionProvider:
         base_url=base_url,
         model_name=model_name,
         timeout_seconds=timeout_seconds,
+    )
+
+
+def invoke_provider_for_excerpts(
+    provider: QuestionProvider,
+    *,
+    pages: dict[int, str],
+    retrieved_excerpts: Sequence[RetrievedSection],
+    job_title: str | None = None,
+    job_description: str | None = None,
+    topic: str | None = None,
+    turn_number: int = 1,
+    prior_turns: Sequence[PriorTurnContext] = (),
+    use_interview_method: bool = False,
+) -> tuple[RawGroundedQuestionOut, str]:
+    """Call provider with ONLY retrieved excerpts and validate against excerpts and cited page."""
+    retrieved_pages = excerpts_to_pages_map(list(retrieved_excerpts))
+
+    if use_interview_method and hasattr(provider, "generate_interview_question"):
+        target_fn = provider.generate_interview_question
+        kwargs: dict[str, Any] = {
+            "pages": retrieved_pages,
+            "turn_number": turn_number,
+            "prior_turns": list(prior_turns),
+            "job_title": job_title,
+            "job_description": job_description,
+        }
+    else:
+        target_fn = provider.generate_question
+        kwargs = {
+            "pages": retrieved_pages,
+            "job_title": job_title,
+            "job_description": job_description,
+        }
+
+    params = inspect.signature(target_fn).parameters
+    if "topic" in params:
+        kwargs["topic"] = topic
+    if "retrieved_excerpts" in params:
+        kwargs["retrieved_excerpts"] = retrieved_excerpts
+
+    raw_output = target_fn(**kwargs)
+    candidate = parse_raw_question_output(raw_output)
+    return validate_grounded_question_against_excerpts(
+        candidate,
+        pages=pages,
+        retrieved_excerpts=retrieved_excerpts,
+        job_title=job_title,
+        job_description=job_description,
     )

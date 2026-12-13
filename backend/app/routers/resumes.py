@@ -10,6 +10,7 @@ from fastapi import (
     Form,
     HTTPException,
     Path,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -35,6 +36,8 @@ from app.schemas.resumes import (
     ResumeListOut,
     ResumePageOut,
     ResumeRevisionOut,
+    ResumeSectionListOut,
+    ResumeSectionOut,
     ResumeSummaryOut,
     RevisionPageOut,
     SessionStatusOut,
@@ -42,6 +45,11 @@ from app.schemas.resumes import (
     UpdatePageDraftOut,
 )
 from app.services.pdf_parser import PdfValidationError, read_and_parse_pdf
+from app.services.retrieval import (
+    NoMatchingEvidenceError,
+    index_revision_sections,
+    retrieve_relevant_sections,
+)
 from app.session import get_or_issue_owner, require_practice_owner, set_session_cookie
 
 router = APIRouter(prefix="/api", tags=["resumes"])
@@ -292,6 +300,77 @@ def get_resume_revision(
     if revision is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Revision not found.")
     return _to_revision_out(revision)
+
+
+@router.get(
+    "/resumes/{resume_id}/revisions/{revision_number}/sections",
+    response_model=ResumeSectionListOut,
+)
+def get_resume_revision_sections(
+    resume_id: uuid.UUID,
+    revision_number: Annotated[int, Path(ge=1)],
+    owner: CurrentOwner,
+    db: DbSession,
+    q: Annotated[str | None, Query(max_length=500)] = None,
+) -> ResumeSectionListOut:
+    """List or retrieve PostgreSQL FTS-indexed sections for a confirmed revision."""
+    revision = get_resume_revision_by_number_for_owner(
+        db,
+        owner_id=owner.id,
+        resume_id=resume_id,
+        revision_number=revision_number,
+    )
+    if revision is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Revision not found.")
+
+    if q is not None and q.strip():
+        try:
+            retrieved = retrieve_relevant_sections(
+                db,
+                owner_id=owner.id,
+                revision=revision,
+                topic=q.strip(),
+            )
+        except NoMatchingEvidenceError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=exc.detail,
+            ) from exc
+        db.commit()
+        return ResumeSectionListOut(
+            resume_id=resume_id,
+            revision_number=revision_number,
+            sections=[
+                ResumeSectionOut(
+                    source_id=item.source_id,
+                    page=item.page_number,
+                    text=item.section_text,
+                    rank=item.rank,
+                )
+                for item in retrieved
+            ],
+        )
+
+    indexed = index_revision_sections(
+        db,
+        owner_id=owner.id,
+        resume_id=resume_id,
+        revision=revision,
+    )
+    db.commit()
+    return ResumeSectionListOut(
+        resume_id=resume_id,
+        revision_number=revision_number,
+        sections=[
+            ResumeSectionOut(
+                source_id=sec.source_id,
+                section_index=sec.section_index,
+                page=sec.page_number,
+                text=sec.section_text,
+            )
+            for sec in indexed
+        ],
+    )
 
 
 @router.delete("/resumes/{resume_id}", status_code=status.HTTP_204_NO_CONTENT)

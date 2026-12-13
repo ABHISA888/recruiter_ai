@@ -1,0 +1,143 @@
+{
+  "resumes": {
+    "backend_4p": {
+      "title": "Alex Rivera - Backend & Infrastructure Resume",
+      "pages": {
+        "1": "Alex Rivera - Backend Engineer\nSummary\nBackend software engineer focused on Python web APIs and reliable local tooling.\n\nAPI Engineering\nBuilt FastAPI REST backends with Pydantic request validation and structured error responses.\nImplemented cookie-backed session authentication and SHA-256 token hashing.",
+        "2": "Database & Persistence\nDesigned PostgreSQL schemas with composite foreign keys and unique turn constraints.\nAutomated database migrations with Alembic and added GIN full-text search indexes.\nBuilt batch ETL pipelines with SQLAlchemy transactions and retryable worker jobs.",
+        "3": "DevOps & Release Automation\nConfigured Docker Compose local environments for reproducible PostgreSQL 16 testing.\nMaintained 2 internal release verification scripts in Python for schema and health checks.\nConfigured GitHub Actions CI workflows for Ruff linting and pytest suites.",
+        "4": "Education & Open Source\nB.S. in Computer Science with distributed databases and operating systems coursework.\nPublished an open-source CLI utility for inspecting SQLite and JSONL logs."
+      }
+    },
+    "ml_data_3p": {
+      "title": "Jordan Lee - Data & ML Platform Resume",
+      "pages": {
+        "1": "Jordan Lee - Data Platform Engineer\nStreaming Ingestion\nBuilt Python data ingestion services reading Apache Kafka event streams.\nEnforced JSON schema validation before writing partitioned Parquet batches.",
+        "2": "Model Evaluation & Caching\nDeveloped PyTorch model evaluation pipelines measuring inference latency and batch throughput.\nAdded SQLite feature caching to avoid recomputing deterministic embeddings during offline runs.",
+        "3": "Infrastructure & Observability\nAuthored reusable Terraform modules for isolated VPC subnets and object storage buckets.\nConfigured Prometheus alerting rules and Linux systemd service units for worker processes."
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "r1_fastapi_validation",
+      "resume_key": "backend_4p",
+      "job_title": "Backend Engineer",
+      "job_description": "Looking for FastAPI REST endpoints and Pydantic request validation.",
+      "topic": null,
+      "expected_pages": [1],
+      "is_no_match": false,
+      "notes": "Direct keyword match for FastAPI + Pydantic on page 1."
+    },
+    {
+      "case_id": "r1_postgres_migrations",
+      "resume_key": "backend_4p",
+      "job_title": null,
+      "job_description": "PostgreSQL GIN indexing and Alembic database migrations.",
+      "topic": null,
+      "expected_pages": [2],
+      "is_no_match": false,
+      "notes": "Matches PostgreSQL, GIN, Alembic, and migrations on page 2."
+    },
+    {
+      "case_id": "r1_docker_release",
+      "resume_key": "backend_4p",
+      "job_title": null,
+      "job_description": null,
+      "topic": "Docker Compose and release verification scripts",
+      "expected_pages": [3],
+      "is_no_match": false,
+      "notes": "Matches Docker Compose and release verification scripts on page 3."
+    },
+    {
+      "case_id": "r1_cs_coursework",
+      "resume_key": "backend_4p",
+      "job_title": null,
+      "job_description": null,
+      "topic": "computer science distributed databases coursework",
+      "expected_pages": [4],
+      "is_no_match": false,
+      "notes": "Matches Education section on page 4."
+    },
+    {
+      "case_id": "r1_stemmed_migration",
+      "resume_key": "backend_4p",
+      "job_title": null,
+      "job_description": null,
+      "topic": "migrating relational schemas",
+      "expected_pages": [2],
+      "is_no_match": false,
+      "notes": "English stemming matches 'migrating' -> 'migrations' and 'schemas' on page 2."
+    },
+    {
+      "case_id": "r2_kafka_ingestion",
+      "resume_key": "ml_data_3p",
+      "job_title": "Data Platform Engineer",
+      "job_description": "Streaming ingestion with Apache Kafka and Parquet.",
+      "topic": null,
+      "expected_pages": [1],
+      "is_no_match": false,
+      "notes": "Matches Kafka ingestion on page 1."
+    },
+    {
+      "case_id": "r2_pytorch_eval",
+      "resume_key": "ml_data_3p",
+      "job_title": null,
+      "job_description": "PyTorch model evaluation and latency benchmarking.",
+      "topic": null,
+      "expected_pages": [2],
+      "is_no_match": false,
+      "notes": "Matches PyTorch evaluation and latency on page 2."
+    },
+    {
+      "case_id": "r2_prometheus_alerts",
+      "resume_key": "ml_data_3p",
+      "job_title": null,
+      "job_description": null,
+      "topic": "Terraform and Prometheus alerting",
+      "expected_pages": [3],
+      "is_no_match": false,
+      "notes": "Matches Terraform and Prometheus on page 3."
+    },
+    {
+      "case_id": "r1_paraphrase_container_orchestration",
+      "resume_key": "backend_4p",
+      "job_title": null,
+      "job_description": null,
+      "topic": "container orchestration",
+      "expected_pages": [3],
+      "is_no_match": false,
+      "notes": "Intentional keyword-gap test: page 3 mentions Docker Compose without the words 'container' or 'orchestration'."
+    },
+    {
+      "case_id": "r1_nomatch_rust_embedded",
+      "resume_key": "backend_4p",
+      "job_title": "Embedded Firmware Developer",
+      "job_description": "Rust bare-metal RTOS and CAN bus drivers.",
+      "topic": null,
+      "expected_pages": [],
+      "is_no_match": true,
+      "notes": "No-match case: candidate has no Rust or embedded experience."
+    },
+    {
+      "case_id": "r1_nomatch_ios_swift",
+      "resume_key": "backend_4p",
+      "job_title": null,
+      "job_description": null,
+      "topic": "SwiftUI CoreData mobile development",
+      "expected_pages": [],
+      "is_no_match": true,
+      "notes": "No-match case: candidate has no iOS/SwiftUI experience."
+    },
+    {
+      "case_id": "r2_nomatch_graphql_react",
+      "resume_key": "ml_data_3p",
+      "job_title": "Frontend Specialist",
+      "job_description": "React hooks, CSS Grid, and JSX component styling.",
+      "topic": null,
+      "expected_pages": [],
+      "is_no_match": true,
+      "notes": "No-match case: candidate has no React, CSS, or JSX experience."
+    }
+  ]
+}

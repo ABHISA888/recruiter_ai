@@ -57,6 +57,7 @@ def pg_engine() -> Generator[Engine, None, None]:
             "interview_answers",
             "interview_questions",
             "interview_sessions",
+            "resume_sections",
             "resume_revisions",
             "resume_pages",
             "resumes",
@@ -82,7 +83,7 @@ def db_session(pg_engine: Engine) -> Generator[Session, None, None]:
             text(
                 "TRUNCATE TABLE "
                 "interview_answers, interview_questions, interview_sessions, "
-                "resume_revisions, resume_pages, resumes, practice_owners "
+                "resume_sections, resume_revisions, resume_pages, resumes, practice_owners "
                 "RESTART IDENTITY CASCADE"
             )
         )

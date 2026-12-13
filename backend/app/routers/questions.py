@@ -10,19 +10,23 @@ from app.data_access import (
 )
 from app.db.session import get_db_session
 from app.models import PracticeOwner
-from app.schemas.questions import GenerateQuestionIn, GenerateQuestionOut
+from app.schemas.questions import (
+    GenerateQuestionIn,
+    GenerateQuestionOut,
+    RetrievedExcerptOut,
+)
 from app.services.grounding import (
     GroundingValidationError,
     MalformedModelOutputError,
-    parse_raw_question_output,
-    validate_grounded_question,
 )
 from app.services.question_generator import (
     ProviderTimeoutError,
     ProviderUnavailableError,
     QuestionProvider,
     get_question_provider,
+    invoke_provider_for_excerpts,
 )
+from app.services.retrieval import NoMatchingEvidenceError, retrieve_relevant_sections
 from app.session import require_practice_owner
 
 router = APIRouter(prefix="/api", tags=["questions"])
@@ -68,10 +72,30 @@ def generate_grounded_question(
         )
 
     try:
-        raw_output = provider.generate_question(
-            pages=pages,
+        retrieved_excerpts = retrieve_relevant_sections(
+            db,
+            owner_id=owner.id,
+            revision=revision,
             job_title=payload.job_title,
             job_description=payload.job_description,
+            topic=payload.topic,
+        )
+    except NoMatchingEvidenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=exc.detail,
+        ) from exc
+    db.commit()
+
+    try:
+        validated, matched_source_id = invoke_provider_for_excerpts(
+            provider,
+            pages=pages,
+            retrieved_excerpts=retrieved_excerpts,
+            job_title=payload.job_title,
+            job_description=payload.job_description,
+            topic=payload.topic,
+            use_interview_method=False,
         )
     except ProviderTimeoutError as exc:
         raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=exc.detail) from exc
@@ -81,19 +105,6 @@ def generate_grounded_question(
         ) from exc
     except MalformedModelOutputError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.detail) from exc
-
-    try:
-        candidate = parse_raw_question_output(raw_output)
-    except MalformedModelOutputError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.detail) from exc
-
-    try:
-        validated = validate_grounded_question(
-            candidate,
-            pages=pages,
-            job_title=payload.job_title,
-            job_description=payload.job_description,
-        )
     except GroundingValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -104,6 +115,16 @@ def generate_grounded_question(
         question=validated.question,
         source_quote=validated.source_quote,
         page=validated.page,
+        source_id=matched_source_id,
+        retrieved_sources=[
+            RetrievedExcerptOut(
+                source_id=item.source_id,
+                page=item.page_number,
+                text=item.section_text,
+                rank=item.rank,
+            )
+            for item in retrieved_excerpts
+        ],
         model=provider.model_name,
         resume_id=resume.id,
         revision_number=revision.revision_number,

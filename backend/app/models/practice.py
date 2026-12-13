@@ -5,16 +5,18 @@ from typing import Any
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -172,6 +174,79 @@ class ResumeRevision(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    sections: Mapped[list["ResumeSection"]] = relationship(
+        back_populates="revision",
+        foreign_keys="ResumeSection.resume_revision_id",
+        order_by="ResumeSection.section_index",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class ResumeSection(Base):
+    """Indexed section chunk from a confirmed resume revision for PostgreSQL FTS retrieval."""
+
+    __tablename__ = "resume_sections"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_id"],
+            ["practice_owners.id"],
+            ondelete="CASCADE",
+            name="fk_resume_sections_owner_id_practice_owners",
+        ),
+        ForeignKeyConstraint(
+            ["resume_id", "owner_id"],
+            ["resumes.id", "resumes.owner_id"],
+            ondelete="CASCADE",
+            name="fk_resume_sections_resume_owner_resumes",
+        ),
+        ForeignKeyConstraint(
+            ["resume_revision_id", "resume_id"],
+            ["resume_revisions.id", "resume_revisions.resume_id"],
+            ondelete="CASCADE",
+            name="fk_resume_sections_revision_resume_revisions",
+        ),
+        UniqueConstraint(
+            "resume_revision_id",
+            "section_index",
+            name="uq_resume_sections_revision_section_index",
+        ),
+        UniqueConstraint(
+            "resume_revision_id",
+            "source_id",
+            name="uq_resume_sections_revision_source_id",
+        ),
+        CheckConstraint("section_index >= 1", name="section_index_positive"),
+        CheckConstraint("page_number >= 1", name="page_number_positive"),
+        Index("ix_resume_sections_search_vector", "search_vector", postgresql_using="gin"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
+    resume_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
+    resume_revision_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    section_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    section_text: Mapped[str] = mapped_column(Text, nullable=False)
+    search_vector: Mapped[Any] = mapped_column(
+        TSVECTOR,
+        Computed("to_tsvector('english', coalesce(section_text, ''))", persisted=True),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    revision: Mapped[ResumeRevision] = relationship(
+        back_populates="sections",
+        foreign_keys=[resume_revision_id],
+        overlaps="interviews,owner,resume",
+    )
 
 
 class InterviewSession(Base):
@@ -283,6 +358,7 @@ class InterviewQuestion(Base):
     )
     turn_number: Mapped[int] = mapped_column(Integer, nullable=False)
     prompt_text: Mapped[str] = mapped_column(Text, nullable=False)
+    source_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     source_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     model_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
