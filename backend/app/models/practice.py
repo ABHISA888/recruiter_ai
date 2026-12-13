@@ -201,6 +201,14 @@ class InterviewSession(Base):
             "status IN ('in_progress', 'completed', 'abandoned')",
             name="status_valid",
         ),
+        CheckConstraint(
+            "strength_turn_number IS NULL OR (strength_turn_number BETWEEN 1 AND 3)",
+            name="strength_turn_valid",
+        ),
+        CheckConstraint(
+            "suggestion_turn_number IS NULL OR (suggestion_turn_number BETWEEN 1 AND 3)",
+            name="suggestion_turn_valid",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -214,6 +222,13 @@ class InterviewSession(Base):
     target_role: Mapped[str] = mapped_column(
         String(255), nullable=False, default="General Software Engineer"
     )
+    job_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    job_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    strength_turn_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    strength_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suggestion_turn_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    suggestion_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="in_progress")
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -254,6 +269,7 @@ class InterviewQuestion(Base):
             name="uq_interview_questions_session_turn",
         ),
         CheckConstraint("turn_number >= 1", name="turn_number_positive"),
+        CheckConstraint("source_page IS NULL OR source_page >= 1", name="source_page_positive"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -267,6 +283,9 @@ class InterviewQuestion(Base):
     )
     turn_number: Mapped[int] = mapped_column(Integer, nullable=False)
     prompt_text: Mapped[str] = mapped_column(Text, nullable=False)
+    source_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     topic: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -297,6 +316,7 @@ class InterviewAnswer(Base):
     )
     answer_text: Mapped[str] = mapped_column(Text, nullable=False)
     feedback_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.data_access import (
+    extract_revision_pages,
     get_resume_for_owner,
     get_resume_revision_by_number_for_owner,
 )
@@ -58,14 +59,7 @@ def generate_grounded_question(
             ),
         )
 
-    if revision.pages_snapshot:
-        pages = {
-            int(item["page_number"]): str(item["text"])
-            for item in revision.pages_snapshot
-            if str(item.get("text", "")).strip()
-        }
-    else:
-        pages = {1: revision.reviewed_text} if revision.reviewed_text.strip() else {}
+    pages = extract_revision_pages(revision)
 
     if not pages:
         raise HTTPException(
